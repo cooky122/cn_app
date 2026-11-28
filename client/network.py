@@ -150,6 +150,9 @@ class ClientNetwork:
     def request_rematch(self):
         self.send_tcp({"type": "rematch"})
 
+    def select_map(self, map_size):
+        self.send_tcp({"type": "select_map", "map_size": map_size})
+
     def fail(self, message):
         if self.error is None:
             self.error = message

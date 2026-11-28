@@ -6,12 +6,12 @@ import time
 
 from server.game import Game
 from server.network import ServerNetwork
-from shared.protocol import SERVER_HZ, SNAPSHOT_HZ, TCP_PORT, UDP_PORT
+from shared.protocol import MAP_SIZES, SERVER_HZ, SNAPSHOT_HZ, TCP_PORT, UDP_PORT
 
 
 class GameServer:
-    def __init__(self, host="0.0.0.0", tcp_port=TCP_PORT, udp_port=UDP_PORT):
-        self.game = Game()
+    def __init__(self, host="0.0.0.0", tcp_port=TCP_PORT, udp_port=UDP_PORT, map_size="medium"):
+        self.game = Game(map_size=map_size)
         self.network = ServerNetwork(host, tcp_port, udp_port)
         self.last_snapshot = 0.0
 
@@ -29,6 +29,8 @@ class GameServer:
                 self.join(session, message)
             elif message["type"] == "rematch":
                 self.game.request_rematch(session.player_id)
+            elif message["type"] == "select_map":
+                self.game.select_map(session.player_id, message.get("map_size"))
             else:
                 self.network.reject(session, "지원하지 않는 TCP 메시지입니다.")
 
@@ -81,10 +83,12 @@ def main(argv=None):
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--tcp-port", type=int, default=TCP_PORT)
     parser.add_argument("--udp-port", type=int, default=UDP_PORT)
+    parser.add_argument("--map-size", choices=MAP_SIZES, default="medium",
+                        help="initial map size (the first player can change it between matches)")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     try:
-        server = GameServer(args.host, args.tcp_port, args.udp_port)
+        server = GameServer(args.host, args.tcp_port, args.udp_port, args.map_size)
     except OSError as error:
         parser.exit(1, f"서버 소켓을 열 수 없습니다: {error}\n")
     server.run()

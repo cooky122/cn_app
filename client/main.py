@@ -7,7 +7,7 @@ import secrets
 import time
 
 from client.network import ClientNetwork
-from shared.protocol import ARENA_HEIGHT, ARENA_WIDTH, INPUT_HZ, MAX_HEALTH, PLAYER_RADIUS, TCP_PORT
+from shared.protocol import ARENA_HEIGHT, ARENA_WIDTH, INPUT_HZ, MAP_SIZES, MAX_HEALTH, PLAYER_RADIUS, TCP_PORT
 
 
 WINDOW_SIZE = (1180, 720)
@@ -18,6 +18,58 @@ TEXT = (230, 237, 246)
 MUTED = (145, 163, 186)
 COLORS = [(74, 195, 255), (255, 112, 130)]
 BOOST_COLOR = (255, 199, 75)
+MAP_LABELS = {"small": "소형", "medium": "중형", "large": "대형"}
+
+
+def arena_viewport():
+    """Keep the small map's viewport and zoom for every map size."""
+    width, height = MAP_SIZES["small"]
+    scale = min(ARENA_WIDTH / width, ARENA_HEIGHT / height)
+    screen_width, screen_height = width * scale, height * scale
+    return (ARENA_ORIGIN[0] + (ARENA_WIDTH - screen_width) / 2,
+            ARENA_ORIGIN[1] + (ARENA_HEIGHT - screen_height) / 2,
+            screen_width, screen_height, scale)
+
+
+def arena_view(state, own_id=None):
+    """Share the player-following camera between drawing and mouse aiming."""
+    vx, vy, view_width, view_height, scale = arena_viewport()
+    arena = state.get("arena", {}) if state else {}
+    width = arena.get("width", MAP_SIZES["small"][0])
+    height = arena.get("height", MAP_SIZES["small"][1])
+    camera_x, camera_y = width / 2, height / 2
+    if state and (width > MAP_SIZES["small"][0] or height > MAP_SIZES["small"][1]):
+        own = next((p for p in state["players"] if p["id"] == own_id), None)
+        if own:
+            camera_x, camera_y = own["x"], own["y"]
+    ox = vx + view_width / 2 - camera_x * scale
+    oy = vy + view_height / 2 - camera_y * scale
+    return ox, oy, width, height, scale
+
+
+def can_select_map(state, own_id):
+    return bool(state and own_id and state.get("host_id") == own_id
+                and state["phase"] in ("waiting", "finished"))
+
+
+def map_buttons(pygame):
+    return [(size, pygame.Rect(470 + index * 150, 54, 144, 28))
+            for index, size in enumerate(MAP_SIZES)]
+
+
+def draw_map_selector(pygame, surface, state, own_id, fonts):
+    enabled = can_select_map(state, own_id)
+    label = "맵 선택" if enabled else "맵 크기"
+    draw_text(surface, label, (398, 59), fonts["small"], MUTED)
+    for size, rect in map_buttons(pygame):
+        selected = size == (state.get("map_size", "medium") if state else "medium")
+        pygame.draw.rect(surface, (43, 69, 94) if selected else PANEL, rect, border_radius=5)
+        if enabled:
+            pygame.draw.rect(surface, COLORS[0] if selected else MUTED, rect, 1, border_radius=5)
+        width, height = MAP_SIZES[size]
+        label = fonts["small"].render(f"{MAP_LABELS[size]} {width}×{height}", True,
+                                     TEXT if selected or enabled else MUTED)
+        surface.blit(label, label.get_rect(center=rect.center))
 
 
 def draw_text(surface, text, position, font, color=TEXT):
@@ -25,48 +77,65 @@ def draw_text(surface, text, position, font, color=TEXT):
 
 
 def draw_arena(pygame, surface, state, own_id, fonts):
-    ox, oy = ARENA_ORIGIN
-    arena = pygame.Rect(ox, oy, ARENA_WIDTH, ARENA_HEIGHT)
+    ox, oy, width, height, scale = arena_view(state, own_id)
+    vx, vy, view_width, view_height, _ = arena_viewport()
+    viewport = pygame.Rect(round(vx), round(vy), round(view_width), round(view_height))
+    previous_clip = surface.get_clip()
+    surface.set_clip(previous_clip.clip(viewport))
+    pygame.draw.rect(surface, (9, 13, 22), viewport)
+    screen_width, screen_height = width * scale, height * scale
+    arena = pygame.Rect(round(ox), round(oy), round(screen_width), round(screen_height))
     pygame.draw.rect(surface, PANEL, arena, border_radius=10)
-    for x in range(50, ARENA_WIDTH, 50):
-        pygame.draw.line(surface, (30, 40, 57), (ox + x, oy), (ox + x, oy + ARENA_HEIGHT))
-    for y in range(50, ARENA_HEIGHT, 50):
-        pygame.draw.line(surface, (30, 40, 57), (ox, oy + y), (ox + ARENA_WIDTH, oy + y))
+    pygame.draw.rect(surface, (66, 83, 107), arena, 2, border_radius=10)
+    for x in range(50, width, 50):
+        pygame.draw.line(surface, (30, 40, 57), (ox + x * scale, oy),
+                         (ox + x * scale, oy + screen_height))
+    for y in range(50, height, 50):
+        pygame.draw.line(surface, (30, 40, 57), (ox, oy + y * scale),
+                         (ox + screen_width, oy + y * scale))
     if not state:
+        surface.set_clip(previous_clip)
         return
+    radius = max(1, round(PLAYER_RADIUS * scale))
     if state["item"]:
         x, y = state["item"]
-        center = (int(ox + x), int(oy + y))
-        pygame.draw.circle(surface, BOOST_COLOR, center, 13)
+        center = (round(ox + x * scale), round(oy + y * scale))
+        pygame.draw.circle(surface, BOOST_COLOR, center, max(1, round(13 * scale)))
         draw_text(surface, "+", (center[0] - 6, center[1] - 13), fonts["body"], BACKGROUND)
         draw_text(surface, "공격력 +50%", (center[0] - 43, center[1] + 18), fonts["small"], BOOST_COLOR)
     player_colors = {p["id"]: COLORS[index] for index, p in enumerate(state["players"])}
     for x, y, owner, damage in state["bullets"]:
         color = BOOST_COLOR if damage > 10 else player_colors.get(owner, TEXT)
-        pygame.draw.circle(surface, color, (int(ox + x), int(oy + y)), 5)
+        pygame.draw.circle(surface, color, (round(ox + x * scale), round(oy + y * scale)),
+                           max(1, round(5 * scale)))
     for player in state["players"]:
-        x, y = int(ox + player["x"]), int(oy + player["y"])
+        x, y = round(ox + player["x"] * scale), round(oy + player["y"] * scale)
+        if not viewport.inflate(2 * (radius + 6), 2 * (radius + 6)).collidepoint(x, y):
+            continue
         color = player_colors[player["id"]]
         if player["boost"] > 0:
-            pygame.draw.circle(surface, BOOST_COLOR, (x, y), PLAYER_RADIUS + 6, 2)
-        pygame.draw.circle(surface, color, (x, y), PLAYER_RADIUS)
+            pygame.draw.circle(surface, BOOST_COLOR, (x, y), radius + 6, 2)
+        pygame.draw.circle(surface, color, (x, y), radius)
         if player["id"] == own_id:
-            pygame.draw.circle(surface, TEXT, (x, y), PLAYER_RADIUS + 2, 2)
+            pygame.draw.circle(surface, TEXT, (x, y), radius + 2, 2)
         dx, dy = player["aim"]
-        pygame.draw.line(surface, TEXT, (x, y), (int(x + dx * 29), int(y + dy * 29)), 5)
+        pygame.draw.line(surface, TEXT, (x, y),
+                         (round(x + dx * 29 * scale), round(y + dy * 29 * scale)),
+                         max(1, round(5 * scale)))
         label = f'{player["name"]}  {player["health"]} HP'
         label_surface = fonts["small"].render(label, True, TEXT)
-        label_x = max(ox + 2, min(ox + ARENA_WIDTH - label_surface.get_width() - 2,
+        label_x = max(vx + 2, min(vx + view_width - label_surface.get_width() - 2,
                                  x - label_surface.get_width() // 2))
-        label_y = max(oy + 3, y - 49)
+        label_y = max(vy + 3, y - 49)
         surface.blit(label_surface, (label_x, label_y))
-        pygame.draw.rect(surface, (55, 63, 78), (x - 25, max(oy + 24, y - 28), 50, 5))
-        pygame.draw.rect(surface, color, (x - 25, max(oy + 24, y - 28),
+        pygame.draw.rect(surface, (55, 63, 78), (x - 25, max(vy + 24, y - 28), 50, 5))
+        pygame.draw.rect(surface, color, (x - 25, max(vy + 24, y - 28),
                                          int(50 * player["health"] / MAX_HEALTH), 5))
         if player["boost"] > 0:
             draw_text(surface, f'15 DMG · {player["boost"]:.1f}s',
-                      (max(ox, min(x - 45, ox + ARENA_WIDTH - 110)), min(y + 29, oy + ARENA_HEIGHT - 22)),
+                      (max(vx, min(x - 45, vx + view_width - 110)), min(y + 29, vy + view_height - 22)),
                       fonts["small"], BOOST_COLOR)
+    surface.set_clip(previous_clip)
 
 
 def draw_dashboard(pygame, surface, network, fonts, scroll):
@@ -97,7 +166,7 @@ def draw_overlay(pygame, surface, state, own_id, fonts):
         title = "상대방을 기다리는 중"
         ready = sum(player["ready"] for player in state["players"])
         detail = f"접속 {len(state['players'])}/2 · UDP 준비 {ready}/2"
-        hint = "두 참가자의 TCP·UDP 연결이 준비되면 시작합니다."
+        hint = "첫 참가자가 상단에서 맵 선택 · 두 명 연결 시 자동 시작"
     else:
         result = state["result"]
         if result["winner_id"] is None:
@@ -109,7 +178,7 @@ def draw_overlay(pygame, surface, state, own_id, fonts):
         reasons = {"knockout": "체력 소진", "simultaneous": "동시 사망",
                    "timeout": "제한 시간 종료", "disconnect": "상대 접속 종료"}
         detail = reasons.get(result["reason"], result["reason"])
-        hint = f"R 키로 재경기 요청 · 동의 {len(state['rematch_votes'])}/2"
+        hint = f"상단에서 맵 변경 후 R 키로 재경기 · 동의 {len(state['rematch_votes'])}/2"
     for text, font, y in [(title, fonts["title"], 305), (detail, fonts["body"], 351),
                           (hint, fonts["small"], 394)]:
         image = font.render(text, True, TEXT)
@@ -117,6 +186,8 @@ def draw_overlay(pygame, surface, state, own_id, fonts):
 
 
 def read_input(pygame, state, own_id):
+    ox, oy, width, height, scale = arena_view(state, own_id)
+    vx, vy, view_width, view_height, _ = arena_viewport()
     keys = pygame.key.get_pressed()
     focused = pygame.key.get_focused()
     dx = int(keys[pygame.K_d] or keys[pygame.K_RIGHT]) - int(keys[pygame.K_a] or keys[pygame.K_LEFT])
@@ -128,9 +199,9 @@ def read_input(pygame, state, own_id):
     if state:
         own = next((p for p in state["players"] if p["id"] == own_id), None)
         if own:
-            aim = (mouse_x - ARENA_ORIGIN[0] - own["x"], mouse_y - ARENA_ORIGIN[1] - own["y"])
-    inside = (ARENA_ORIGIN[0] <= mouse_x < ARENA_ORIGIN[0] + ARENA_WIDTH
-              and ARENA_ORIGIN[1] <= mouse_y < ARENA_ORIGIN[1] + ARENA_HEIGHT)
+            aim = ((mouse_x - ox) / scale - own["x"], (mouse_y - oy) / scale - own["y"])
+    inside = (vx <= mouse_x < vx + view_width and vy <= mouse_y < vy + view_height
+              and ox <= mouse_x < ox + width * scale and oy <= mouse_y < oy + height * scale)
     shooting = bool(focused and inside and pygame.mouse.get_pressed()[0])
     return (dx, dy), aim, shooting
 
@@ -158,6 +229,11 @@ def run_client(pygame, network, name, host):
                         network.request_rematch()
                 elif event.type == pygame.MOUSEWHEEL:
                     scroll = max(0, min(max(0, len(network.records) - 12), scroll - event.y))
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    if can_select_map(network.state, network.player_id):
+                        for size, rect in map_buttons(pygame):
+                            if rect.collidepoint(event.pos):
+                                network.select_map(size)
             network.poll()
             now = time.monotonic()
             if now - last_input >= 1.0 / INPUT_HZ:
@@ -179,6 +255,8 @@ def run_client(pygame, network, name, host):
                     status += "  ·  상태 수신 지연"
                 color = TEXT
             draw_text(surface, status, (20, 57), fonts["body"], color)
+            if not network.error:
+                draw_map_selector(pygame, surface, network.state, network.player_id, fonts)
             draw_arena(pygame, surface, network.state, network.player_id, fonts)
             draw_dashboard(pygame, surface, network, fonts, scroll)
             draw_overlay(pygame, surface, network.state, network.player_id, fonts)

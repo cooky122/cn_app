@@ -6,8 +6,14 @@ import struct
 
 TCP_PORT = 5000
 UDP_PORT = 5001
+# Client viewport dimensions; MAP_SIZES defines the playable world dimensions.
 ARENA_WIDTH = 900
 ARENA_HEIGHT = 560
+MAP_SIZES = {
+    "small": (1200, 800),
+    "medium": (1800, 1200),
+    "large": (2400, 1600),
+}
 PLAYER_RADIUS = 18
 MAX_HEALTH = 100
 BASE_DAMAGE = 10

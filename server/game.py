@@ -5,7 +5,7 @@ import random
 from dataclasses import dataclass
 
 from shared.protocol import (
-    ARENA_HEIGHT, ARENA_WIDTH, BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION,
+    MAP_SIZES, BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION,
     BULLET_RADIUS, BULLET_SPEED, INPUT_TIMEOUT, ITEM_RESPAWN, MAX_HEALTH,
     PLAYER_RADIUS, PLAYER_SPEED, ROUND_DURATION, SHOT_INTERVAL,
 )
@@ -39,7 +39,11 @@ class Bullet:
 
 
 class Game:
-    def __init__(self, round_duration=ROUND_DURATION):
+    def __init__(self, round_duration=ROUND_DURATION, map_size="medium"):
+        if map_size not in MAP_SIZES:
+            raise ValueError("지원하지 않는 맵 크기입니다.")
+        self.map_size = map_size
+        self.width, self.height = MAP_SIZES[map_size]
         self.players = {}
         # Names identify characters for this server process. No disk writes occur.
         self.records = {}
@@ -74,9 +78,24 @@ class Game:
 
     def place_players(self):
         for index, player in enumerate(self.players.values()):
-            player.x = 150.0 if index == 0 else ARENA_WIDTH - 150.0
-            player.y = ARENA_HEIGHT / 2
+            margin = self.width / 6
+            player.x = margin if index == 0 else self.width - margin
+            player.y = self.height / 2
             player.aim = (1.0, 0.0) if index == 0 else (-1.0, 0.0)
+
+    def select_map(self, player_id, map_size):
+        if (player_id != next(iter(self.players), None)
+                or player_id is None or self.phase == "playing"
+                or not isinstance(map_size, str) or map_size not in MAP_SIZES
+                or map_size == self.map_size):
+            return
+        self.map_size = map_size
+        self.width, self.height = MAP_SIZES[map_size]
+        self.place_players()
+        self.item = None
+        self.bullets.clear()
+        self.rematch_votes.clear()
+        self.emit("map_changed")
 
     def mark_ready(self, player_id):
         player = self.players[player_id]
@@ -92,7 +111,7 @@ class Game:
         self.match_id += 1
         self.round_end = self.now + self.round_duration
         self.bullets.clear()
-        self.item = (ARENA_WIDTH / 2, ARENA_HEIGHT / 2)
+        self.item = (self.width / 2, self.height / 2)
         self.result = None
         self.rematch_votes.clear()
         self.place_players()
@@ -175,10 +194,10 @@ class Game:
                 player.move = (0.0, 0.0)
                 player.shooting = False
             player.x = max(PLAYER_RADIUS, min(
-                ARENA_WIDTH - PLAYER_RADIUS, player.x + player.move[0] * PLAYER_SPEED * dt
+                self.width - PLAYER_RADIUS, player.x + player.move[0] * PLAYER_SPEED * dt
             ))
             player.y = max(PLAYER_RADIUS, min(
-                ARENA_HEIGHT - PLAYER_RADIUS, player.y + player.move[1] * PLAYER_SPEED * dt
+                self.height - PLAYER_RADIUS, player.y + player.move[1] * PLAYER_SPEED * dt
             ))
         self.update_item()
         for player in self.players.values():
@@ -196,8 +215,8 @@ class Game:
 
     def update_item(self):
         if self.item is None and self.now >= self.item_spawn_at:
-            self.item = (random.uniform(230, ARENA_WIDTH - 230),
-                         random.uniform(80, ARENA_HEIGHT - 80))
+            self.item = (random.uniform(self.width / 4, self.width * 3 / 4),
+                         random.uniform(self.height / 7, self.height * 6 / 7))
         if self.item is None:
             return
         for player in self.players.values():
@@ -244,7 +263,7 @@ class Game:
                     break
             bullet.x, bullet.y = x, y
             bullet.lifetime -= dt
-            if not hit and bullet.lifetime > 0 and 0 <= x <= ARENA_WIDTH and 0 <= y <= ARENA_HEIGHT:
+            if not hit and bullet.lifetime > 0 and 0 <= x <= self.width and 0 <= y <= self.height:
                 remaining.append(bullet)
         self.bullets = remaining
 
@@ -271,6 +290,8 @@ class Game:
         return {
             "type": "state", "seq": self.sequence, "match_id": self.match_id,
             "phase": self.phase,
+            "map_size": self.map_size, "arena": {"width": self.width, "height": self.height},
+            "host_id": next(iter(self.players), None),
             "remaining": round(max(0.0, self.round_end - self.now), 1) if self.phase == "playing" else 0,
             "players": [{
                 "id": p.player_id, "name": p.name, "x": round(p.x, 1), "y": round(p.y, 1),
