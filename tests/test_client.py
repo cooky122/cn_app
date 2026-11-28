@@ -12,7 +12,7 @@ from client.main import (
     BACKGROUND, WINDOW_SIZE, arena_view, arena_viewport, draw_arena, draw_map_selector,
     draw_overlay, read_input, run_client,
 )
-from server.game import Game
+from server.game import Game, Item
 from shared.protocol import MAP_SIZES
 
 
@@ -26,6 +26,21 @@ class ClientMapTests(unittest.TestCase):
 
     def tearDown(self):
         pygame.quit()
+
+    def test_all_item_types_and_combined_effects_render_with_camera(self):
+        for size in MAP_SIZES:
+            game = Game(map_size=size)
+            game.add_player("a", "Alice")
+            game.start_match()
+            own = game.players["a"]
+            own.x, own.y = game.width / 2, game.height / 2
+            own.effects = {kind: game.now + 8 for kind in ("damage", "rapid", "spread")}
+            game.items = [Item(index, kind, own.x - 240 + index * 180, own.y - 150, game.now + 30)
+                          for index, kind in enumerate(("damage", "rapid", "spread"))]
+            self.surface.fill(BACKGROUND)
+            draw_arena(pygame, self.surface, game.snapshot(), "a", self.fonts)
+            self.assertEqual(self.surface.get_at((940, 370))[:3], BACKGROUND)
+            self.assertEqual(self.surface.get_clip(), self.surface.get_rect())
 
     def test_all_map_sizes_render_in_every_phase(self):
         for size in MAP_SIZES:

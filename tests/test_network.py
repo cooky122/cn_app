@@ -5,6 +5,7 @@ import unittest
 
 from client.network import ClientNetwork
 from server.main import GameServer
+from server.game import Item
 from shared.protocol import ProtocolError, decode_message, encode_message, encode_tcp, extract_tcp_messages
 
 
@@ -64,7 +65,12 @@ class NetworkTests(unittest.TestCase):
         self.assertGreater(alice.udp_received, 0)
         self.assertGreater(bob.udp_received, 0)
         self.assertEqual(alice.state["match_id"], 1)
-        # The expanded default map needs more time for the last bullet to arrive.
+        initial_layout = alice.state["obstacles"]
+        self.assertTrue(initial_layout)
+        self.assertEqual(initial_layout, bob.state["obstacles"])
+        # Fight in the open edge corridor so random cover cannot block this test.
+        for index, player in enumerate(self.server.game.players.values()):
+            player.x, player.y = 100 + index * 500, 18
         self.pump(330, shooter=alice)
         self.assertEqual(self.server.game.phase, "finished")
         self.assertEqual(self.server.game.result["winner_id"], alice.player_id)
@@ -76,6 +82,8 @@ class NetworkTests(unittest.TestCase):
         self.pump()
         self.assertEqual(alice.state["match_id"], 2)
         self.assertTrue(all(p["health"] == 100 for p in bob.state["players"]))
+        self.assertNotEqual(alice.state["obstacles"], initial_layout)
+        self.assertEqual(alice.state["obstacles"], bob.state["obstacles"])
         bob.close()
         self.pump()
         self.assertEqual(self.server.game.records["Alice"]["wins"], 2)
@@ -107,6 +115,7 @@ class NetworkTests(unittest.TestCase):
         for client in (alice, bob):
             self.assertEqual(client.state["arena"], {"width": 2400, "height": 1600})
             self.assertEqual(client.state["host_id"], alice.player_id)
+            self.assertEqual(client.state["obstacles"], self.server.game.snapshot()["obstacles"])
         alice.select_map("small")
         self.pump()
         self.assertEqual(self.server.game.map_size, "large")
@@ -123,7 +132,9 @@ class NetworkTests(unittest.TestCase):
         for client in (alice, bob):
             self.assertEqual(client.state["phase"], "playing")
             self.assertEqual(client.state["arena"], {"width": 1200, "height": 800})
-            self.assertEqual(client.state["item"], [600, 400])
+            self.assertEqual(client.state["items"], self.server.game.snapshot()["items"])
+            self.assertTrue(client.state["obstacles"])
+            self.assertEqual(client.state["obstacles"], self.server.game.snapshot()["obstacles"])
             self.assertIsNone(client.error)
 
     def test_udp_auth_sequence_and_stale_snapshot(self):
@@ -151,6 +162,25 @@ class NetworkTests(unittest.TestCase):
         before = alice.state
         alice.accept_state({"seq": alice.last_state_sequence, "phase": "wrong"})
         self.assertIs(alice.state, before)
+
+    def test_items_and_all_effects_are_synchronized_over_udp(self):
+        alice = self.connect("Alice")
+        bob = self.connect("Bob")
+        self.pump()
+        game = self.server.game
+        player = game.players[alice.player_id]
+        game.items = [Item(index, kind, player.x, player.y, game.now + 30)
+                      for index, kind in enumerate(("damage", "rapid", "spread"))]
+        self.pump()
+        for client in (alice, bob):
+            own = next(p for p in client.state["players"] if p["id"] == alice.player_id)
+            self.assertEqual(set(own["effects"]), {"damage", "rapid", "spread"})
+            self.assertEqual(client.state["items"], [])
+        game.item_spawn_at = game.now
+        self.pump()
+        for client in (alice, bob):
+            self.assertEqual(client.state["items"], game.snapshot()["items"])
+            self.assertTrue(client.state["items"])
 
     def test_fragmented_hello_over_real_tcp(self):
         raw = socket.create_connection(("127.0.0.1", self.port))

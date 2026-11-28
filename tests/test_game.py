@@ -1,7 +1,7 @@
 import unittest
 
-from server.game import Bullet, Game
-from shared.protocol import BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION, ITEM_RESPAWN, MAP_SIZES, PLAYER_RADIUS
+from server.game import Bullet, Game, Item
+from shared.protocol import BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION, ITEM_SPAWN_INTERVAL, MAP_SIZES, PLAYER_RADIUS
 
 
 class GameTests(unittest.TestCase):
@@ -38,10 +38,10 @@ class GameTests(unittest.TestCase):
 
     def test_item_damage_expiry_and_respawn(self):
         player = self.game.players["a"]
-        player.x, player.y = self.game.item
+        self.game.items = [Item(100, "damage", player.x, player.y, self.game.now + 30)]
         self.game.update(1 / 60)
-        self.assertIsNone(self.game.item)
-        self.assertAlmostEqual(player.boost_until - self.game.now, BOOST_DURATION)
+        self.assertEqual(self.game.items, [])
+        self.assertAlmostEqual(player.effects["damage"] - self.game.now, BOOST_DURATION)
         self.game.fire(player)
         self.assertEqual(self.game.bullets[-1].damage, BOOST_DAMAGE)
         self.hit("b", "a", BOOST_DAMAGE)
@@ -51,9 +51,9 @@ class GameTests(unittest.TestCase):
             self.game.update(1 / 60)
         self.game.fire(player)
         self.assertEqual(self.game.bullets[-1].damage, BASE_DAMAGE)
-        for _ in range(int((ITEM_RESPAWN - BOOST_DURATION) * 60) + 2):
+        for _ in range(int((ITEM_SPAWN_INTERVAL - BOOST_DURATION) * 60) + 2):
             self.game.update(1 / 60)
-        self.assertIsNotNone(self.game.item)
+        self.assertTrue(self.game.items)
 
     def test_simultaneous_death_and_timeout_are_draws(self):
         for player in self.game.players.values():
@@ -117,7 +117,7 @@ class GameTests(unittest.TestCase):
         self.assertEqual(self.game.snapshot()["arena"], {"width": 2400, "height": 1600})
         self.game.request_rematch("a")
         self.game.request_rematch("b")
-        self.assertEqual(self.game.item, (1200, 800))
+        self.assertEqual(len(self.game.items), 1)
         self.assertEqual(self.game.players["b"].x, 2000)
         self.game.remove_player("a")
         self.assertEqual(self.game.snapshot()["host_id"], "b")
@@ -134,7 +134,7 @@ class GameTests(unittest.TestCase):
                 game.add_player("b", "Bob")
                 game.mark_ready("a")
                 game.mark_ready("b")
-                self.assertEqual(game.item, (width / 2, height / 2))
+                self.assertEqual(len(game.items), 1)
                 player = game.players["a"]
                 self.assertEqual((player.x, player.y), (width / 6, height / 2))
                 for direction, expected in [(1, (width - PLAYER_RADIUS, height - PLAYER_RADIUS)),
@@ -146,10 +146,11 @@ class GameTests(unittest.TestCase):
                     game.update(0.1)
                     self.assertEqual((player.x, player.y), expected)
                 for _ in range(20):
-                    game.item = None
-                    game.update_item()
-                    self.assertTrue(PLAYER_RADIUS < game.item[0] < width - PLAYER_RADIUS)
-                    self.assertTrue(PLAYER_RADIUS < game.item[1] < height - PLAYER_RADIUS)
+                    game.items.clear()
+                    game.item_spawn_at = game.now
+                    game.update_items()
+                    self.assertTrue(PLAYER_RADIUS < game.items[0].x < width - PLAYER_RADIUS)
+                    self.assertTrue(PLAYER_RADIUS < game.items[0].y < height - PLAYER_RADIUS)
                 game.bullets = [Bullet("a", width - 10, 50, 0, 0, 10),
                                 Bullet("a", width + 10, 50, 0, 0, 10),
                                 Bullet("a", 50, height + 10, 0, 0, 10)]
