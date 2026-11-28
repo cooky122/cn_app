@@ -2,11 +2,12 @@
 
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from shared.protocol import (
     MAP_SIZES, BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION,
-    BULLET_RADIUS, BULLET_SPEED, INPUT_TIMEOUT, ITEM_RESPAWN, MAX_HEALTH,
+    ATTACK_SPEED_MULTIPLIER, BULLET_RADIUS, BULLET_SPEED, INPUT_TIMEOUT,
+    ITEM_LIFETIME, ITEM_RADIUS, ITEM_SPAWN_INTERVAL, ITEM_TYPES, MAX_HEALTH,
     PLAYER_RADIUS, PLAYER_SPEED, ROUND_DURATION, SHOT_INTERVAL,
 )
 
@@ -23,8 +24,17 @@ class Player:
     aim: tuple = (1.0, 0.0)
     shooting: bool = False
     last_input: float = -100.0
-    next_shot: float = 0.0
-    boost_until: float = 0.0
+    last_shot: float = -100.0
+    effects: dict = field(default_factory=dict)
+
+
+@dataclass
+class Item:
+    item_id: int
+    kind: str
+    x: float
+    y: float
+    expires_at: float
 
 
 @dataclass
@@ -55,7 +65,8 @@ class Game:
         self.round_end = 0.0
         self.bullets = []
         self.obstacles = []
-        self.item = None
+        self.items = []
+        self.next_item_id = 0
         self.item_spawn_at = 0.0
         self.result = None
         self.rematch_votes = set()
@@ -93,7 +104,7 @@ class Game:
         self.map_size = map_size
         self.width, self.height = MAP_SIZES[map_size]
         self.place_players()
-        self.item = None
+        self.items.clear()
         self.bullets.clear()
         self.obstacles.clear()
         self.rematch_votes.clear()
@@ -113,18 +124,20 @@ class Game:
         self.match_id += 1
         self.round_end = self.now + self.round_duration
         self.bullets.clear()
-        self.item = (self.width / 2, self.height / 2)
+        self.items.clear()
+        self.item_spawn_at = self.now
         self.result = None
         self.rematch_votes.clear()
         self.place_players()
         self.generate_obstacles()
         for player in self.players.values():
             player.health = MAX_HEALTH
-            player.boost_until = 0.0
-            player.next_shot = self.now
+            player.effects.clear()
+            player.last_shot = self.now - SHOT_INTERVAL
             player.move = (0.0, 0.0)
             player.shooting = False
             player.last_input = -100.0
+        self.update_items()
         self.emit("match_start")
 
     def set_input(self, player_id, message):
@@ -179,7 +192,7 @@ class Game:
         self.phase = "waiting"
         self.bullets.clear()
         self.obstacles.clear()
-        self.item = None
+        self.items.clear()
         self.rematch_votes.clear()
         self.result = None
         self.place_players()
@@ -199,9 +212,9 @@ class Game:
                 player.shooting = False
             self.move_player(player, player.move[0] * PLAYER_SPEED * dt,
                              player.move[1] * PLAYER_SPEED * dt)
-        self.update_item()
+        self.update_items()
         for player in self.players.values():
-            if player.shooting and self.now >= player.next_shot:
+            if player.shooting and self.now - player.last_shot + 1e-9 >= self.shot_interval(player):
                 self.fire(player)
         self.update_bullets(dt)
         defeated = [p for p in self.players.values() if p.health <= 0]
@@ -213,35 +226,61 @@ class Game:
         elif self.now >= self.round_end:
             self.finish_match(None, "timeout")
 
-    def update_item(self):
-        if self.item is None and self.now >= self.item_spawn_at:
-            for _ in range(100):
-                position = (random.uniform(self.width / 4, self.width * 3 / 4),
-                            random.uniform(self.height / 7, self.height * 6 / 7))
-                if self.position_clear(*position, PLAYER_RADIUS + 12):
-                    self.item = position
-                    break
-        if self.item is None:
+    def spawn_item(self):
+        clearance = PLAYER_RADIUS + ITEM_RADIUS
+        for _ in range(100):
+            x = random.uniform(clearance, self.width - clearance)
+            y = random.uniform(clearance, self.height - clearance)
+            if (not self.position_clear(x, y, clearance)
+                    or any(math.hypot(p.x - x, p.y - y) <= clearance + 10
+                           for p in self.players.values())
+                    or any(math.hypot(item.x - x, item.y - y) <= 2 * ITEM_RADIUS + 10
+                           for item in self.items)):
+                continue
+            self.next_item_id += 1
+            self.items.append(Item(self.next_item_id, random.choice(ITEM_TYPES), x, y,
+                                   self.now + ITEM_LIFETIME))
+            return True
+        return False
+
+    def update_items(self):
+        if self.phase != "playing":
             return
-        for player in self.players.values():
-            if math.hypot(player.x - self.item[0], player.y - self.item[1]) <= PLAYER_RADIUS + 12:
-                player.boost_until = self.now + BOOST_DURATION
-                self.item = None
-                self.item_spawn_at = self.now + ITEM_RESPAWN
-                break
+        self.items = [item for item in self.items if item.expires_at > self.now]
+        if self.now >= self.item_spawn_at and self.spawn_item():
+            # Keep the spawn schedule independent of pickups; do not burst after a long tick.
+            intervals = math.floor((self.now - self.item_spawn_at) / ITEM_SPAWN_INTERVAL) + 1
+            self.item_spawn_at += intervals * ITEM_SPAWN_INTERVAL
+        remaining = []
+        for item in self.items:
+            for player in self.players.values():
+                if math.hypot(player.x - item.x, player.y - item.y) <= PLAYER_RADIUS + ITEM_RADIUS:
+                    player.effects[item.kind] = self.now + BOOST_DURATION
+                    break
+            else:
+                remaining.append(item)
+        self.items = remaining
+
+    def shot_interval(self, player):
+        return SHOT_INTERVAL / (ATTACK_SPEED_MULTIPLIER
+                                if player.effects.get("rapid", 0) > self.now else 1)
 
     def fire(self, player):
         dx, dy = player.aim
-        damage = BOOST_DAMAGE if player.boost_until > self.now else BASE_DAMAGE
+        damage = BOOST_DAMAGE if player.effects.get("damage", 0) > self.now else BASE_DAMAGE
         offset = PLAYER_RADIUS + BULLET_RADIUS + 2
-        x, y = player.x + dx * offset, player.y + dy * offset
-        # Test the muzzle path too, so firing beside a corner cannot skip cover.
-        if not any(self.obstacle_hit(player.x, player.y, x, y, rect) is not None
-                   for rect in self.obstacles):
-            self.bullets.append(Bullet(
-                player.player_id, x, y, dx * BULLET_SPEED, dy * BULLET_SPEED, damage,
-            ))
-        player.next_shot = self.now + SHOT_INTERVAL
+        angles = (0, -math.pi / 4, math.pi / 4) if player.effects.get("spread", 0) > self.now else (0,)
+        for angle in angles:
+            vx = dx * math.cos(angle) - dy * math.sin(angle)
+            vy = dx * math.sin(angle) + dy * math.cos(angle)
+            x, y = player.x + vx * offset, player.y + vy * offset
+            # Each muzzle path is checked separately so side shots cannot skip cover.
+            if not any(self.obstacle_hit(player.x, player.y, x, y, rect) is not None
+                       for rect in self.obstacles):
+                self.bullets.append(Bullet(
+                    player.player_id, x, y, vx * BULLET_SPEED, vy * BULLET_SPEED, damage,
+                ))
+        player.last_shot = self.now
 
     @staticmethod
     def circle_overlaps_rect(x, y, radius, rect):
@@ -263,7 +302,6 @@ class Game:
         self.obstacles = []
         target = round(8 * self.width * self.height / (1200 * 800))
         protected = [(p.x, p.y, 110) for p in self.players.values()]
-        protected.append((self.width / 2, self.height / 2, 90))
         for column, row in cells:
             size = random.choice([(random.randint(80, 120), random.randint(80, 120)),
                                   (random.randint(130, 160), 60),
@@ -403,11 +441,15 @@ class Game:
                 "id": p.player_id, "name": p.name, "x": round(p.x, 1), "y": round(p.y, 1),
                 "health": p.health, "ready": p.ready,
                 "aim": [round(v, 3) for v in p.aim],
-                "boost": round(max(0.0, p.boost_until - self.now), 1),
+                "effects": {kind: round(until - self.now, 1) for kind, until in p.effects.items()
+                            if until > self.now},
             } for p in self.players.values()],
             "bullets": [[round(b.x, 1), round(b.y, 1), b.owner, b.damage] for b in self.bullets],
             "obstacles": [list(rect) for rect in self.obstacles],
-            "item": list(self.item) if self.item else None,
+            "items": [{"id": item.item_id, "kind": item.kind,
+                       "x": round(item.x, 1), "y": round(item.y, 1)} for item in self.items],
+            "next_item_in": round(max(0.0, self.item_spawn_at - self.now), 1)
+                            if self.phase == "playing" else 0,
             "result": self.result, "rematch_votes": sorted(self.rematch_votes),
         }
 

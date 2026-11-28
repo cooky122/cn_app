@@ -7,7 +7,7 @@ import secrets
 import time
 
 from client.network import ClientNetwork
-from shared.protocol import ARENA_HEIGHT, ARENA_WIDTH, INPUT_HZ, MAP_SIZES, MAX_HEALTH, PLAYER_RADIUS, TCP_PORT
+from shared.protocol import ARENA_HEIGHT, ARENA_WIDTH, INPUT_HZ, ITEM_RADIUS, MAP_SIZES, MAX_HEALTH, PLAYER_RADIUS, TCP_PORT
 
 
 WINDOW_SIZE = (1180, 720)
@@ -18,6 +18,11 @@ TEXT = (230, 237, 246)
 MUTED = (145, 163, 186)
 COLORS = [(74, 195, 255), (255, 112, 130)]
 BOOST_COLOR = (255, 199, 75)
+ITEM_STYLES = {
+    "damage": (BOOST_COLOR, "+", "공격력 +50%"),
+    "rapid": ((91, 230, 164), ">>", "공격속도 +50%"),
+    "spread": ((194, 148, 255), "3", "3방향 발사"),
+}
 MAP_LABELS = {"small": "소형", "medium": "중형", "large": "대형"}
 
 
@@ -113,12 +118,16 @@ def draw_arena(pygame, surface, state, own_id, fonts):
             pygame.draw.line(surface, (94, 112, 133), inset.topleft, inset.bottomright, 2)
             pygame.draw.line(surface, (94, 112, 133), inset.topright, inset.bottomleft, 2)
     radius = max(1, round(PLAYER_RADIUS * scale))
-    if state["item"]:
-        x, y = state["item"]
-        center = (round(ox + x * scale), round(oy + y * scale))
-        pygame.draw.circle(surface, BOOST_COLOR, center, max(1, round(13 * scale)))
-        draw_text(surface, "+", (center[0] - 6, center[1] - 13), fonts["body"], BACKGROUND)
-        draw_text(surface, "공격력 +50%", (center[0] - 43, center[1] + 18), fonts["small"], BOOST_COLOR)
+    for item in state["items"]:
+        center = (round(ox + item["x"] * scale), round(oy + item["y"] * scale))
+        if not viewport.inflate(100, 60).collidepoint(center):
+            continue
+        color, symbol, label = ITEM_STYLES[item["kind"]]
+        pygame.draw.circle(surface, color, center, max(1, round(ITEM_RADIUS * scale)))
+        icon = fonts["small"].render(symbol, True, BACKGROUND)
+        surface.blit(icon, icon.get_rect(center=center))
+        caption = fonts["small"].render(label, True, color)
+        surface.blit(caption, (center[0] - caption.get_width() // 2, center[1] + 18))
     player_colors = {p["id"]: COLORS[index] for index, p in enumerate(state["players"])}
     for x, y, owner, damage in state["bullets"]:
         color = BOOST_COLOR if damage > 10 else player_colors.get(owner, TEXT)
@@ -129,8 +138,9 @@ def draw_arena(pygame, surface, state, own_id, fonts):
         if not viewport.inflate(2 * (radius + 6), 2 * (radius + 6)).collidepoint(x, y):
             continue
         color = player_colors[player["id"]]
-        if player["boost"] > 0:
-            pygame.draw.circle(surface, BOOST_COLOR, (x, y), radius + 6, 2)
+        effects = [(kind, seconds) for kind, seconds in player["effects"].items() if seconds > 0]
+        for index, (kind, _) in enumerate(effects):
+            pygame.draw.circle(surface, ITEM_STYLES[kind][0], (x, y), radius + 6 + index * 4, 2)
         pygame.draw.circle(surface, color, (x, y), radius)
         if player["id"] == own_id:
             pygame.draw.circle(surface, TEXT, (x, y), radius + 2, 2)
@@ -147,10 +157,11 @@ def draw_arena(pygame, surface, state, own_id, fonts):
         pygame.draw.rect(surface, (55, 63, 78), (x - 25, max(vy + 24, y - 28), 50, 5))
         pygame.draw.rect(surface, color, (x - 25, max(vy + 24, y - 28),
                                          int(50 * player["health"] / MAX_HEALTH), 5))
-        if player["boost"] > 0:
-            draw_text(surface, f'15 DMG · {player["boost"]:.1f}s',
-                      (max(vx, min(x - 45, vx + view_width - 110)), min(y + 29, vy + view_height - 22)),
-                      fonts["small"], BOOST_COLOR)
+        for index, (kind, seconds) in enumerate(effects):
+            effect_y = min(y + 29, vy + view_height - 22 - (len(effects) - 1) * 20) + index * 20
+            draw_text(surface, f'{ITEM_STYLES[kind][2]} · {seconds:.1f}s',
+                      (max(vx, min(x - 65, vx + view_width - 170)), effect_y),
+                      fonts["small"], ITEM_STYLES[kind][0])
     surface.set_clip(previous_clip)
 
 
@@ -276,6 +287,9 @@ def run_client(pygame, network, name, host):
             draw_arena(pygame, surface, network.state, network.player_id, fonts)
             draw_dashboard(pygame, surface, network, fonts, scroll)
             draw_overlay(pygame, surface, network.state, network.player_id, fonts)
+            if network.state and network.state["phase"] == "playing":
+                draw_text(surface, f'다음 아이템 {network.state["next_item_in"]:.1f}s',
+                          (940, 660), fonts["small"], MUTED)
             draw_text(surface, "WASD / 방향키 이동   ·   마우스 조준   ·   왼쪽 버튼 발사   ·   R 재경기   ·   ESC 종료",
                       (20, 660), fonts["small"], MUTED)
             draw_text(surface, f"TCP 수신 {network.tcp_received}   |   UDP 송신 {network.udp_sent} / 수신 {network.udp_received}"
