@@ -96,6 +96,22 @@ def draw_arena(pygame, surface, state, own_id, fonts):
     if not state:
         surface.set_clip(previous_clip)
         return
+    for left, top, obstacle_width, obstacle_height in state.get("obstacles", []):
+        rect = pygame.Rect(round(ox + left * scale), round(oy + top * scale),
+                           round(obstacle_width * scale), round(obstacle_height * scale))
+        if not viewport.colliderect(rect):
+            continue
+        shadow = rect.move(4, 5)
+        pygame.draw.rect(surface, (10, 16, 25), shadow, border_radius=3)
+        pygame.draw.rect(surface, (67, 82, 101), rect, border_radius=3)
+        pygame.draw.rect(surface, (122, 145, 166), rect, 2, border_radius=3)
+        inset = rect.inflate(-10, -10)
+        if obstacle_width > obstacle_height * 1.5 or obstacle_height > obstacle_width * 1.5:
+            pygame.draw.line(surface, (94, 112, 133), inset.topleft, inset.bottomright, 2)
+        else:
+            pygame.draw.rect(surface, (94, 112, 133), inset, 1)
+            pygame.draw.line(surface, (94, 112, 133), inset.topleft, inset.bottomright, 2)
+            pygame.draw.line(surface, (94, 112, 133), inset.topright, inset.bottomleft, 2)
     radius = max(1, round(PLAYER_RADIUS * scale))
     if state["item"]:
         x, y = state["item"]

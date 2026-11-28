@@ -54,6 +54,7 @@ class Game:
         self.round_duration = round_duration
         self.round_end = 0.0
         self.bullets = []
+        self.obstacles = []
         self.item = None
         self.item_spawn_at = 0.0
         self.result = None
@@ -94,6 +95,7 @@ class Game:
         self.place_players()
         self.item = None
         self.bullets.clear()
+        self.obstacles.clear()
         self.rematch_votes.clear()
         self.emit("map_changed")
 
@@ -115,6 +117,7 @@ class Game:
         self.result = None
         self.rematch_votes.clear()
         self.place_players()
+        self.generate_obstacles()
         for player in self.players.values():
             player.health = MAX_HEALTH
             player.boost_until = 0.0
@@ -175,6 +178,7 @@ class Game:
         del self.players[player_id]
         self.phase = "waiting"
         self.bullets.clear()
+        self.obstacles.clear()
         self.item = None
         self.rematch_votes.clear()
         self.result = None
@@ -193,12 +197,8 @@ class Game:
             if self.now - player.last_input > INPUT_TIMEOUT:
                 player.move = (0.0, 0.0)
                 player.shooting = False
-            player.x = max(PLAYER_RADIUS, min(
-                self.width - PLAYER_RADIUS, player.x + player.move[0] * PLAYER_SPEED * dt
-            ))
-            player.y = max(PLAYER_RADIUS, min(
-                self.height - PLAYER_RADIUS, player.y + player.move[1] * PLAYER_SPEED * dt
-            ))
+            self.move_player(player, player.move[0] * PLAYER_SPEED * dt,
+                             player.move[1] * PLAYER_SPEED * dt)
         self.update_item()
         for player in self.players.values():
             if player.shooting and self.now >= player.next_shot:
@@ -215,8 +215,12 @@ class Game:
 
     def update_item(self):
         if self.item is None and self.now >= self.item_spawn_at:
-            self.item = (random.uniform(self.width / 4, self.width * 3 / 4),
-                         random.uniform(self.height / 7, self.height * 6 / 7))
+            for _ in range(100):
+                position = (random.uniform(self.width / 4, self.width * 3 / 4),
+                            random.uniform(self.height / 7, self.height * 6 / 7))
+                if self.position_clear(*position, PLAYER_RADIUS + 12):
+                    self.item = position
+                    break
         if self.item is None:
             return
         for player in self.players.values():
@@ -230,37 +234,139 @@ class Game:
         dx, dy = player.aim
         damage = BOOST_DAMAGE if player.boost_until > self.now else BASE_DAMAGE
         offset = PLAYER_RADIUS + BULLET_RADIUS + 2
-        self.bullets.append(Bullet(
-            player.player_id, player.x + dx * offset, player.y + dy * offset,
-            dx * BULLET_SPEED, dy * BULLET_SPEED, damage,
-        ))
+        x, y = player.x + dx * offset, player.y + dy * offset
+        # Test the muzzle path too, so firing beside a corner cannot skip cover.
+        if not any(self.obstacle_hit(player.x, player.y, x, y, rect) is not None
+                   for rect in self.obstacles):
+            self.bullets.append(Bullet(
+                player.player_id, x, y, dx * BULLET_SPEED, dy * BULLET_SPEED, damage,
+            ))
         player.next_shot = self.now + SHOT_INTERVAL
 
     @staticmethod
-    def hits_player(x1, y1, x2, y2, player):
-        # A swept segment detects hits even if a bullet crosses the whole target.
-        dx, dy = x2 - x1, y2 - y1
-        length_squared = dx * dx + dy * dy
-        fraction = 0.0
-        if length_squared:
-            fraction = max(0.0, min(1.0, (
-                (player.x - x1) * dx + (player.y - y1) * dy
-            ) / length_squared))
-        distance = math.hypot(x1 + fraction * dx - player.x, y1 + fraction * dy - player.y)
-        return distance <= PLAYER_RADIUS + BULLET_RADIUS
+    def circle_overlaps_rect(x, y, radius, rect):
+        left, top, width, height = rect
+        nearest_x = max(left, min(left + width, x))
+        nearest_y = max(top, min(top + height, y))
+        return math.hypot(x - nearest_x, y - nearest_y) < radius
+
+    def position_clear(self, x, y, radius):
+        return not any(self.circle_overlaps_rect(x, y, radius, rect)
+                       for rect in self.obstacles)
+
+    def generate_obstacles(self):
+        """One structure per cell leaves a connected network of wide corridors."""
+        columns, rows = self.width // 240, self.height // 240
+        cell_width, cell_height = self.width / columns, self.height / rows
+        cells = [(column, row) for column in range(columns) for row in range(rows)]
+        random.shuffle(cells)
+        self.obstacles = []
+        target = round(8 * self.width * self.height / (1200 * 800))
+        protected = [(p.x, p.y, 110) for p in self.players.values()]
+        protected.append((self.width / 2, self.height / 2, 90))
+        for column, row in cells:
+            size = random.choice([(random.randint(80, 120), random.randint(80, 120)),
+                                  (random.randint(130, 160), 60),
+                                  (60, random.randint(130, 160))])
+            width, height = size
+            left = random.randint(math.ceil(column * cell_width + 40),
+                                  math.floor((column + 1) * cell_width - width - 40))
+            top = random.randint(math.ceil(row * cell_height + 40),
+                                 math.floor((row + 1) * cell_height - height - 40))
+            rect = (left, top, width, height)
+            if any(self.circle_overlaps_rect(x, y, radius, rect) for x, y, radius in protected):
+                continue
+            self.obstacles.append(rect)
+            if len(self.obstacles) == target:
+                break
+
+    def move_player(self, player, dx, dy):
+        # Sweep each axis and slide along the other; even long steps cannot tunnel.
+        for axis, distance in enumerate((dx, dy)):
+            start = player.x if axis == 0 else player.y
+            cross = player.y if axis == 0 else player.x
+            limit = self.width if axis == 0 else self.height
+            end = max(PLAYER_RADIUS, min(limit - PLAYER_RADIUS, start + distance))
+            for left, top, width, height in self.obstacles:
+                low, high, cross_low, cross_high = (
+                    (left, left + width, top, top + height) if axis == 0
+                    else (top, top + height, left, left + width))
+                separation = max(cross_low - cross, cross - cross_high, 0)
+                if separation >= PLAYER_RADIUS:
+                    continue
+                padding = math.sqrt(PLAYER_RADIUS ** 2 - separation ** 2)
+                # Allow rounding error at a circle's tangent to a corner.
+                if distance > 0 and start <= low - padding + 1e-7:
+                    end = min(end, low - padding)
+                elif distance < 0 and start >= high + padding - 1e-7:
+                    end = max(end, high + padding)
+            if axis == 0:
+                player.x = end
+            else:
+                player.y = end
+
+    @staticmethod
+    def circle_hit(x1, y1, x2, y2, cx, cy, radius):
+        """Return the first contact along a segment, or None for a miss."""
+        dx, dy, px, py = x2 - x1, y2 - y1, x1 - cx, y1 - cy
+        c = px * px + py * py - radius * radius
+        if c <= 0:
+            return 0.0
+        a = dx * dx + dy * dy
+        if a == 0:
+            return None
+        b = px * dx + py * dy
+        discriminant = b * b - a * c
+        if discriminant < 0:
+            return None
+        fraction = (-b - math.sqrt(discriminant)) / a
+        return fraction if 0 <= fraction <= 1 else None
+
+    @staticmethod
+    def rect_hit(x1, y1, x2, y2, rect):
+        left, top, width, height = rect
+        enter, leave = 0.0, 1.0
+        for start, delta, low, high in [(x1, x2 - x1, left, left + width),
+                                        (y1, y2 - y1, top, top + height)]:
+            if delta == 0:
+                if not low <= start <= high:
+                    return None
+                continue
+            near, far = sorted(((low - start) / delta, (high - start) / delta))
+            enter, leave = max(enter, near), min(leave, far)
+            if enter > leave:
+                return None
+        return enter
+
+    @classmethod
+    def obstacle_hit(cls, x1, y1, x2, y2, rect):
+        # A swept bullet circle uses rounded corners, rather than a larger square.
+        left, top, width, height = rect
+        radius = BULLET_RADIUS
+        contacts = [cls.rect_hit(x1, y1, x2, y2, (left - radius, top, width + 2 * radius, height)),
+                    cls.rect_hit(x1, y1, x2, y2, (left, top - radius, width, height + 2 * radius))]
+        contacts.extend(cls.circle_hit(x1, y1, x2, y2, x, y, radius)
+                        for x in (left, left + width) for y in (top, top + height))
+        return min((hit for hit in contacts if hit is not None), default=None)
 
     def update_bullets(self, dt):
         remaining = []
         for bullet in self.bullets:
             x, y = bullet.x + bullet.vx * dt, bullet.y + bullet.vy * dt
-            hit = False
+            wall_hit = min((hit for rect in self.obstacles
+                            if (hit := self.obstacle_hit(bullet.x, bullet.y, x, y, rect)) is not None),
+                           default=math.inf)
+            target, target_hit = None, math.inf
             for player in self.players.values():
                 if player.player_id == bullet.owner:
                     continue
-                if self.hits_player(bullet.x, bullet.y, x, y, player):
-                    player.health = max(0, player.health - bullet.damage)
-                    hit = True
-                    break
+                contact = self.circle_hit(bullet.x, bullet.y, x, y,
+                                          player.x, player.y, PLAYER_RADIUS + BULLET_RADIUS)
+                if contact is not None and contact < target_hit:
+                    target, target_hit = player, contact
+            if target is not None and target_hit < wall_hit:
+                target.health = max(0, target.health - bullet.damage)
+            hit = wall_hit != math.inf or target is not None
             bullet.x, bullet.y = x, y
             bullet.lifetime -= dt
             if not hit and bullet.lifetime > 0 and 0 <= x <= self.width and 0 <= y <= self.height:
@@ -300,6 +406,7 @@ class Game:
                 "boost": round(max(0.0, p.boost_until - self.now), 1),
             } for p in self.players.values()],
             "bullets": [[round(b.x, 1), round(b.y, 1), b.owner, b.damage] for b in self.bullets],
+            "obstacles": [list(rect) for rect in self.obstacles],
             "item": list(self.item) if self.item else None,
             "result": self.result, "rematch_votes": sorted(self.rematch_votes),
         }
