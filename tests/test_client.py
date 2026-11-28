@@ -8,10 +8,9 @@ os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
 
 import pygame
 
-from client.main import (
-    BACKGROUND, WINDOW_SIZE, arena_view, arena_viewport, draw_arena, draw_map_selector,
-    draw_overlay, read_input, run_client,
-)
+from client.app import WINDOW_SIZE, read_input, run_client
+from client.camera import arena_view, arena_viewport
+from client.rendering import BACKGROUND, draw_arena, draw_map_selector, draw_overlay
 from server.game import Game, Item
 from shared.protocol import MAP_SIZES
 
