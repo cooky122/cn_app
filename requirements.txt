@@ -1,1 +1,4 @@
+# Tested with Python 3.12.6 on Windows.
+# Pygame provides the client window, rendering, and keyboard/mouse input.
 pygame==2.6.1
+# Networking, game rules, and unittest use Python's standard library.
