@@ -64,7 +64,8 @@ class NetworkTests(unittest.TestCase):
         self.assertGreater(alice.udp_received, 0)
         self.assertGreater(bob.udp_received, 0)
         self.assertEqual(alice.state["match_id"], 1)
-        self.pump(250, shooter=alice)
+        # The expanded default map needs more time for the last bullet to arrive.
+        self.pump(330, shooter=alice)
         self.assertEqual(self.server.game.phase, "finished")
         self.assertEqual(self.server.game.result["winner_id"], alice.player_id)
         self.assertEqual(alice.state["phase"], "finished")
@@ -94,6 +95,36 @@ class NetworkTests(unittest.TestCase):
         self.pump()
         self.assertIn("두 명", third.error)
         self.assertTrue(bob.connected)
+
+    def test_selected_map_reaches_both_clients_and_survives_rematch(self):
+        alice = self.connect("Alice")
+        self.pump()
+        alice.select_map("large")
+        self.pump()
+        self.assertEqual(alice.state["map_size"], "large")
+        bob = self.connect("Bob")
+        self.pump()
+        for client in (alice, bob):
+            self.assertEqual(client.state["arena"], {"width": 2400, "height": 1600})
+            self.assertEqual(client.state["host_id"], alice.player_id)
+        alice.select_map("small")
+        self.pump()
+        self.assertEqual(self.server.game.map_size, "large")
+        self.server.game.finish_match(None, "timeout")
+        self.pump()
+        bob.select_map("small")
+        self.pump()
+        self.assertEqual(alice.state["map_size"], "large")
+        alice.select_map("small")
+        self.pump()
+        alice.request_rematch()
+        bob.request_rematch()
+        self.pump()
+        for client in (alice, bob):
+            self.assertEqual(client.state["phase"], "playing")
+            self.assertEqual(client.state["arena"], {"width": 1200, "height": 800})
+            self.assertEqual(client.state["item"], [600, 400])
+            self.assertIsNone(client.error)
 
     def test_udp_auth_sequence_and_stale_snapshot(self):
         alice = self.connect("Alice")

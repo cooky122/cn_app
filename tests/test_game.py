@@ -1,7 +1,7 @@
 import unittest
 
 from server.game import Bullet, Game
-from shared.protocol import BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION, ITEM_RESPAWN
+from shared.protocol import BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION, ITEM_RESPAWN, MAP_SIZES, PLAYER_RADIUS
 
 
 class GameTests(unittest.TestCase):
@@ -102,6 +102,60 @@ class GameTests(unittest.TestCase):
         stopped = (player.x, player.y)
         self.game.update(0.5)
         self.assertEqual((player.x, player.y), stopped)
+
+    def test_map_selection_permissions_and_rematch_votes(self):
+        self.game.select_map("a", "large")
+        self.assertEqual(self.game.map_size, "medium")  # Cannot change during play.
+        self.game.finish_match(None, "timeout")
+        self.game.request_rematch("b")
+        for player_id, size in [("b", "large"), ("unknown", "small"), ("a", []), ("a", "invalid")]:
+            self.game.select_map(player_id, size)
+            self.assertEqual(self.game.map_size, "medium")
+            self.assertEqual(self.game.rematch_votes, {"b"})
+        self.game.select_map("a", "large")
+        self.assertEqual(self.game.rematch_votes, set())
+        self.assertEqual(self.game.snapshot()["arena"], {"width": 2400, "height": 1600})
+        self.game.request_rematch("a")
+        self.game.request_rematch("b")
+        self.assertEqual(self.game.item, (1200, 800))
+        self.assertEqual(self.game.players["b"].x, 2000)
+        self.game.remove_player("a")
+        self.assertEqual(self.game.snapshot()["host_id"], "b")
+        self.game.select_map("b", "small")
+        self.assertEqual(self.game.map_size, "small")
+
+    def test_map_sizes_control_spawns_boundaries_items_and_bullets(self):
+        self.assertEqual(MAP_SIZES, {"small": (1200, 800), "medium": (1800, 1200),
+                                     "large": (2400, 1600)})
+        for size, (width, height) in MAP_SIZES.items():
+            with self.subTest(size=size):
+                game = Game(map_size=size)
+                game.add_player("a", "Alice")
+                game.add_player("b", "Bob")
+                game.mark_ready("a")
+                game.mark_ready("b")
+                self.assertEqual(game.item, (width / 2, height / 2))
+                player = game.players["a"]
+                self.assertEqual((player.x, player.y), (width / 6, height / 2))
+                for direction, expected in [(1, (width - PLAYER_RADIUS, height - PLAYER_RADIUS)),
+                                            (-1, (PLAYER_RADIUS, PLAYER_RADIUS))]:
+                    player.x = width - 1 if direction == 1 else 1
+                    player.y = height - 1 if direction == 1 else 1
+                    game.set_input("a", {"match_id": 1, "move": [direction, direction],
+                                         "aim": [1, 0], "shooting": False})
+                    game.update(0.1)
+                    self.assertEqual((player.x, player.y), expected)
+                for _ in range(20):
+                    game.item = None
+                    game.update_item()
+                    self.assertTrue(PLAYER_RADIUS < game.item[0] < width - PLAYER_RADIUS)
+                    self.assertTrue(PLAYER_RADIUS < game.item[1] < height - PLAYER_RADIUS)
+                game.bullets = [Bullet("a", width - 10, 50, 0, 0, 10),
+                                Bullet("a", width + 10, 50, 0, 0, 10),
+                                Bullet("a", 50, height + 10, 0, 0, 10)]
+                game.update_bullets(0.01)
+                self.assertEqual(len(game.bullets), 1)
+                self.assertEqual(game.bullets[0].x, width - 10)
 
 
 if __name__ == "__main__":
