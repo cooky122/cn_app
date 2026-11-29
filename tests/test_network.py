@@ -95,13 +95,13 @@ class NetworkTests(unittest.TestCase):
         self.pump()
         duplicate = self.connect("Alice")
         self.pump()
-        self.assertIn("이름", duplicate.error)
+        self.assertIn("Name is already in use", duplicate.error)
         self.assertTrue(alice.connected)
         bob = self.connect("Bob")
         self.pump()
         third = self.connect("Charlie")
         self.pump()
-        self.assertIn("두 명", third.error)
+        self.assertIn("Room is full", third.error)
         self.assertTrue(bob.connected)
 
     def test_selected_map_reaches_both_clients_and_survives_rematch(self):
