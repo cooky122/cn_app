@@ -220,7 +220,10 @@ main.py                 서버/클라이언트 실행 선택
 server/main.py          서버 게임 루프와 통신 이벤트 연결
 server/network.py       TCP 접속, 수신 버퍼, UDP 세션과 순번 처리
 server/game.py          체력, 이동, 발사, 충돌, 아이템, 판정, 메모리 전적
-client/main.py          Pygame 입력, 게임 화면, 전적 대시보드
+client/main.py          클라이언트 실행 옵션과 접속, 앱 시작
+client/app.py           Pygame 창·입력·통신 호출과 화면 갱신 반복문
+client/rendering.py     맵·캐릭터·아이템·버튼·전적 등 화면 구성과 그리기
+client/camera.py        고정 배율, 추적 카메라와 화면 좌표 변환
 client/network.py       TCP 입장·이벤트, UDP 입력 전송·상태 수신
 shared/protocol.py      공통 상수, JSON과 TCP 길이 헤더
 requirements.txt        클라이언트 의존성
