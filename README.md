@@ -1,259 +1,259 @@
-# TCP/UDP 1v1 슈팅 게임
+# TCP/UDP 1vs1 Shooting Game
 
-Python 서버와 Pygame 클라이언트로 실행하는 탑다운 1대1 슈팅 게임입니다. 서버가 이동, 발사 간격, 총알 충돌, 피해량, 아이템 획득, 승패를 판정합니다. 캐릭터는 원형 도형으로 표시합니다.
+A top-down, one-on-one shooting game with a Python server and Pygame clients. The server determines movement, firing intervals, bullet collisions, damage, item pickups, and match results. Players are displayed as circles.
 
-컴퓨터 네트워크 과제로 TCP의 신뢰성 있는 이벤트 전달과 UDP의 주기적인 실시간 상태 전달을 구현했습니다. 화면에 두 프로토콜의 송수신 현황과 참가자의 승·무·패 전적을 표시합니다. 개발 과정에는 Codex를 활용한 구현, 테스트 실행, 실패 분석과 수정이 포함됩니다.
+This computer networking project combines reliable event delivery over TCP with periodic real-time state updates over UDP. The interface displays communication counters for both protocols and each player's win/draw/loss record. Development included implementation, test execution, failure analysis, and fixes with Codex.
 
-**게임 규칙**
+**Game Rules**
 
-- 두 참가자가 TCP로 입장하고 UDP 통신을 준비하면 경기가 시작됩니다.
-- 각 캐릭터의 시작 체력은 100이고 기본 총알 피해량은 10입니다.
-- 아이템은 경기 시작 시 1개, 이후 획득 여부와 관계없이 10초마다 1개씩 맵 전체의 랜덤한 빈 공간에 생성됩니다. 종류도 무작위이며, 획득하지 않은 아이템은 생성 후 30초가 지나면 사라집니다. 화면에 다음 생성까지 남은 시간을 표시합니다.
-- 노란 `+` 아이템은 공격력 +50%(피해량 10→15), 초록 `>>` 아이템은 공격속도 +50%(초당 4→6회, 발사 간격 0.25→약 0.167초), 보라 `3` 아이템은 조준 방향과 좌우 45도로 한 번에 3발을 발사하는 효과입니다. 각 탄환은 구조물과 개별 충돌하며, 발사 시점의 피해량을 유지합니다.
-- 각 효과는 8초간 지속됩니다. 서로 다른 종류는 동시에 적용되며, 같은 종류를 다시 획득하면 효과 수치는 중첩되지 않고 그 종류의 남은 시간이 8초로 갱신됩니다. 재경기 시작 시 모든 효과를 초기화합니다.
-- 상대 체력을 0으로 만들면 한 경기에 승리합니다. 기본 발사 간격은 0.25초입니다.
-- 같은 서버 업데이트에서 두 캐릭터가 모두 사망하거나 120초가 지나면 무승부입니다. 시간 초과 시 남은 체력과 관계없이 무승부로 처리합니다.
-- 경기 중 접속을 종료하거나 10초 동안 통신이 없으면 해당 참가자는 패배하고 상대방은 승리합니다. 경기 시작 전 이탈에는 승패를 기록하지 않습니다.
-- 경기 종료 후 두 참가자가 모두 R 키를 누르면 체력과 아이템을 초기화하고 재경기합니다.
-- 첫 번째 참가자(방장)는 대기 중 또는 경기 종료 후 화면 상단의 맵 버튼을 클릭해 소형(1200×800), 중형(1800×1200), 대형(2400×1600)을 선택할 수 있습니다. 중형은 소형의 가로·세로 각각 1.5배, 대형은 각각 2배입니다. 기본값은 중형이며, 두 번째 참가자가 연결되면 선택한 맵으로 자동 시작합니다.
-- 선택한 맵은 두 참가자에게 공통 적용되며 경기 중에는 변경할 수 없습니다. 경기 종료 후 맵을 변경하면 기존 재경기 동의가 초기화되므로 두 참가자가 다시 R 키를 누릅니다. 방장이 나가면 남은 참가자가 방장이 됩니다.
-- 매 판 시작할 때 상자와 벽 형태의 구조물이 랜덤하게 배치됩니다. 맵이 클수록 구조물이 많아지며, 재경기 때 배치도 새로 생성됩니다. 구조물은 파괴되지 않는 엄폐물로, 캐릭터의 이동과 양쪽의 총알을 막습니다.
-- 시작 지점 주변에는 공간을 확보하고, 구조물 사이와 맵 가장자리에 이동 통로를 남깁니다. 아이템은 구조물에 겹치지 않고 캐릭터가 접근할 수 있는 여유 공간에 생성됩니다. 구조물 배치와 충돌, 아이템의 생성·획득·효과는 서버에서 결정해 두 참가자에게 같은 상태를 전달합니다.
+- A match starts when two players have joined over TCP and established UDP communication.
+- Each player starts with 100 health. Normal bullets deal 10 damage.
+- One item spawns at the start of each match, followed by one every 10 seconds in a random free location across the map, regardless of whether earlier items have been collected. Item types are also random. Uncollected items disappear after 30 seconds. The interface shows the time until the next spawn.
+- The yellow `+` item increases damage by 50% (10 to 15). The green `>>` item increases the firing rate by 50% (4 to 6 volleys per second, reducing the interval from 0.25 to approximately 0.167 seconds). The purple `3` item fires three bullets: one in the aiming direction and two at 45 degrees to either side. Each bullet collides with cover independently and retains the damage it had when fired.
+- Each effect lasts 8 seconds. Different effects can be active together. Collecting the same type again refreshes that effect to 8 seconds without increasing its strength. All effects reset when a rematch starts.
+- Reducing the opponent's health to 0 wins the match. The normal firing interval is 0.25 seconds.
+- The match is a draw if both players are defeated during the same server update or the 120-second time limit expires. A timeout is a draw regardless of remaining health.
+- Disconnecting during a match, or having no communication for 10 seconds, results in a loss for that player and a win for the opponent. Leaving before a match starts does not affect records.
+- After a match ends, both players can press R to start a rematch with health and items reset.
+- The first player to join becomes the host and can use the map buttons at the top of the screen while waiting or after a match. The available sizes are Small (1200×800), Medium (1800×1200), and Large (2400×1600). Medium is 1.5 times Small in both width and height; Large is twice Small in both dimensions. Medium is the default. The selected map starts automatically once the second player's connection is ready.
+- Both players use the same selected map, and its size cannot change during a match. Changing maps after a match clears existing rematch votes, so both players must press R again. If the host leaves, the remaining player becomes the host.
+- Crates and short walls are placed randomly at the start of every match. Larger maps have more structures, and each rematch generates a new layout. Structures are indestructible cover that blocks player movement and both players' bullets.
+- Starting positions have clear space around them, and passages remain between structures and along map edges. Items spawn with enough clearance to be approached without overlapping structures. The server determines structures, collisions, item spawns, pickups, and effects, and sends the same state to both players.
 
-아이템 효과 지속 시간(`BOOST_DURATION`), 생성 주기(`ITEM_SPAWN_INTERVAL`), 미획득 아이템 유지 시간(`ITEM_LIFETIME`), 제한 시간, 동시 사망과 접속 종료 규칙은 기본 구현에서 정한 값입니다. `shared/protocol.py`의 상수에서 게임 수치와 포트를 조정할 수 있습니다.
+Effect duration (`BOOST_DURATION`), spawn interval (`ITEM_SPAWN_INTERVAL`), uncollected item lifetime (`ITEM_LIFETIME`), match duration, simultaneous defeat, and disconnect rules are implementation defaults. Game values and ports can be adjusted in `shared/protocol.py`.
 
-**실행 환경과 설치**
+**Requirements and Installation**
 
-검증 환경은 Windows, Python 3.12.6, Pygame 2.6.1입니다. 클라이언트에는 게임 창을 표시할 수 있는 데스크톱 환경이 필요합니다. 아래 명령은 Windows 명령 프롬프트(CMD) 기준입니다.
+The verified environment is Windows, Python 3.12.6, and Pygame 2.6.1. Clients require a desktop environment capable of displaying a game window. The commands below are for Windows Command Prompt (CMD).
 
-실행할 각 PC에서 GitHub 저장소를 복제하거나 ZIP 파일을 내려받아 압축을 풉니다. `main.py`와 `requirements.txt`가 있는 프로젝트 루트에서 다음 명령을 실행합니다. 기존 `.venv`를 사용한다면 환경 생성 명령은 생략할 수 있습니다.
+On each PC, clone the GitHub repository or download and extract its ZIP archive. Run the following commands from the project root containing `main.py` and `requirements.txt`. If you already have a working `.venv`, you can skip creating it.
 
 ```cmd
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-설치할 외부 라이브러리는 게임 화면과 입력을 처리하는 Pygame입니다. 서버 통신, JSON 처리, 게임 판정과 테스트에는 Python 기본 모듈을 사용합니다. 위 명령들은 가상환경의 Python을 직접 실행하므로 가상환경 활성화 없이 사용할 수 있습니다.
+Pygame is the external dependency used for graphics and input. Networking, JSON handling, game rules, and the test runner use Python's standard library; client rendering tests also use Pygame. These commands invoke the virtual environment's Python directly, so activating the environment is unnecessary.
 
-**같은 PC에서 실행**
+**Running on One PC**
 
-프로젝트 루트에 CMD 창을 세 개 엽니다. 첫 번째 창에서 서버를 실행하고, 서버가 실행되는 동안 창을 열어둡니다.
+Open three CMD windows in the project root. In the first window, start the server and leave it running.
 
 ```cmd
 .\.venv\Scripts\python.exe main.py server
 ```
 
-두 번째 창에서 Alice를 실행합니다.
+In the second window, start Player1.
 
 ```cmd
-.\.venv\Scripts\python.exe main.py client --name Alice
+.\.venv\Scripts\python.exe main.py client --name Player1
 ```
 
-세 번째 창에서 Bob을 실행합니다.
+In the third window, start Player2.
 
 ```cmd
-.\.venv\Scripts\python.exe main.py client --name Bob
+.\.venv\Scripts\python.exe main.py client --name Player2
 ```
 
-각 클라이언트는 별도의 게임 창을 엽니다. `--host`를 생략한 클라이언트는 같은 PC를 뜻하는 `127.0.0.1`에 접속합니다. 서버는 Ctrl+C로 종료합니다.
+Each client opens a separate game window. When `--host` is omitted, the client connects to `127.0.0.1`, the local PC. Stop the server with Ctrl+C.
 
-서버와 클라이언트는 각각 `python -m server.main`, `python -m client.main --name Alice`로도 실행할 수 있습니다. 이때도 Pygame을 설치한 가상환경의 Python을 사용하세요.
+You can also run the server and client as `python -m server.main` and `python -m client.main --name Player1`. Use the virtual environment's Python with Pygame installed for these commands as well.
 
-서버를 시작할 때 초기 맵을 지정할 수도 있습니다. `--map-size`에는 `small`, `medium`, `large` 중 하나를 입력합니다. 클라이언트에는 맵 옵션을 지정하지 않습니다. 소형 맵은 전체가 보이는 고정 시점이며, 중형·대형은 소형과 같은 배율과 시야 범위를 유지하면서 내 캐릭터가 화면 중앙에 오도록 카메라가 따라갑니다. 맵 가장자리에서도 캐릭터를 중앙에 유지하고, 맵 바깥은 어둡게 표시합니다. 이동 속도와 피해량은 크기에 관계없이 같습니다.
+An initial map size can be specified when starting the server. The `--map-size` option accepts `small`, `medium`, or `large`. Clients do not need a map option. Small uses a fixed camera that shows the whole map. Medium and Large retain Small's zoom and field of view while the camera follows the local player at the center of the game view. The player remains centered even at map edges, with the area outside the map shown in a darker color. Movement speed and damage are the same for all sizes.
 
 ```cmd
 .\.venv\Scripts\python.exe main.py server --map-size large
 ```
 
-**서로 다른 PC에서 실행**
+**Running on Different PCs**
 
-두 PC가 서로 통신할 수 있는 LAN에 연결되어 있어야 합니다. 같은 공유기에 연결되어 있다면 Wi-Fi와 유선 LAN을 함께 사용할 수 있습니다. 두 PC에서 각각 위의 설치 절차를 진행합니다.
+Both PCs must be on a LAN that allows communication between them. Wi-Fi and wired Ethernet can be used together when connected through the same router. Complete the installation steps on both PCs.
 
-1. 서버를 실행할 1번 PC에서 `ipconfig`를 실행합니다. Wi-Fi를 사용한다면 `무선 LAN 어댑터 Wi-Fi`, 유선을 사용한다면 `이더넷 어댑터`의 IPv4 주소를 확인합니다.
-2. 1번 PC에서 서버를 실행하고, 다른 CMD 창에서 Alice를 실행합니다. 명령은 위의 같은 PC 실행 절차와 같습니다.
-3. 2번 PC에서는 `--host`에 1번 PC의 IPv4 주소를 지정해 Bob을 실행합니다.
+1. On PC 1, which will run the server, run `ipconfig`. Find the IPv4 address under the Wi-Fi adapter if using Wi-Fi, or the Ethernet adapter if using a wired connection.
+2. Start the server on PC 1, then open another CMD window there and start Player1. Use the same commands as in the single-PC instructions.
+3. On PC 2, start Player2 with PC 1's IPv4 address specified by `--host`.
 
-아래의 `192.168.0.10`은 서버 주소의 예시입니다. 실제 1번 PC의 IPv4 주소로 바꿔 입력하세요.
+The address `192.168.0.10` below is an example. Replace it with the actual IPv4 address of PC 1.
 
 ```cmd
-.\.venv\Scripts\python.exe main.py client --host 192.168.0.10 --name Bob
+.\.venv\Scripts\python.exe main.py client --host 192.168.0.10 --name Player2
 ```
 
-서버는 기본적으로 `0.0.0.0`에 바인딩해 PC의 IPv4 인터페이스에서 접속을 받습니다. 클라이언트에는 서버 PC에서 확인한 IPv4 주소를 입력합니다. 서버 PC의 IP가 바뀌면 클라이언트 실행 명령의 `--host`도 갱신합니다.
+By default, the server binds to `0.0.0.0` to accept connections through its IPv4 interfaces. Clients must use the server PC's actual IPv4 address. If that address changes, update the client's `--host` argument.
 
-**서버 PC의 Windows 방화벽 설정**
+**Windows Firewall on the Server PC**
 
-방화벽 규칙은 각 Windows PC에 저장됩니다. GitHub에서 프로젝트를 내려받으면 소스와 의존성 목록을 받을 수 있으며, 서버 PC의 방화벽 설정은 해당 PC에서 별도로 적용합니다.
+Firewall rules are stored separately on each Windows PC. Downloading the project from GitHub provides the source and dependency list; firewall settings must be applied on the server PC itself.
 
-서버 PC에서 TCP 5000과 UDP 5001 인바운드 통신을 허용합니다. 아래 예시는 접속 대상을 2번 PC의 IPv4 주소로 제한합니다. `192.168.0.20`을 실제 2번 PC의 Wi-Fi 또는 이더넷 IPv4 주소로 바꾸세요. 이 명령은 **1번 서버 PC의 관리자 권한 CMD**에서 실행합니다.
+Allow inbound TCP 5000 and UDP 5001 on the server PC. The examples below restrict access to PC 2's IPv4 address. Replace `192.168.0.20` with PC 2's actual Wi-Fi or Ethernet IPv4 address. Run these commands in **an administrator CMD window on PC 1, the server PC**.
 
-먼저 같은 이름의 규칙이 이미 있는지 확인합니다.
+First, check whether rules with these names already exist.
 
 ```cmd
 netsh advfirewall firewall show rule name="CN Game TCP 5000" verbose
 netsh advfirewall firewall show rule name="CN Game UDP 5001" verbose
 ```
 
-규칙이 없으면 생성합니다. `add rule`은 활성화된 규칙을 생성합니다.
+If they do not exist, create them. `add rule` creates enabled rules.
 
 ```cmd
 netsh advfirewall firewall add rule name="CN Game TCP 5000" dir=in action=allow protocol=TCP localport=5000 remoteip=192.168.0.20 profile=any
 netsh advfirewall firewall add rule name="CN Game UDP 5001" dir=in action=allow protocol=UDP localport=5001 remoteip=192.168.0.20 profile=any
 ```
 
-규칙이 이미 있으면 아래 명령으로 허용할 PC의 주소를 갱신하고 활성화합니다. 동일한 `add rule` 명령을 반복하면 이름이 같은 규칙이 중복 생성될 수 있습니다.
+If the rules already exist, update the allowed address and enable them with the commands below. Repeating `add rule` can create duplicate rules with the same name.
 
 ```cmd
 netsh advfirewall firewall set rule name="CN Game TCP 5000" new remoteip=192.168.0.20 enable=yes
 netsh advfirewall firewall set rule name="CN Game UDP 5001" new remoteip=192.168.0.20 enable=yes
 ```
 
-`profile=any`는 공용·개인·도메인 프로필에 적용됩니다. 접속할 PC의 IP 주소를 정확하게 지정하고, 테스트가 끝나면 서버를 종료한 뒤 위 두 규칙을 비활성화합니다. 이 예시에서 허용하는 IP는 서버에 들어오는 2번 PC의 주소이므로, 서버의 `--host` 주소와 구분해 입력하세요.
+`profile=any` applies to public, private, and domain profiles. Specify the connecting PC's IP address accurately. After testing, stop the server and disable the two rules. The allowed address in these rules is PC 2's address, which connects to the server; it is different from the server address used by the client's `--host` option.
 
 ```cmd
 netsh advfirewall firewall set rule name="CN Game TCP 5000" new enable=no
 netsh advfirewall firewall set rule name="CN Game UDP 5001" new enable=no
 ```
 
-현재 게임은 이름으로 참가자를 구분하며, 메시지와 세션 토큰을 JSON으로 전송합니다. 게임 통신에 암호화와 계정 인증이 필요하다면 추가 구현이 필요합니다. 시연에는 신뢰할 수 있는 공유기나 개인 핫스팟을 사용하세요.
+The game identifies players by name and sends messages and session tokens as JSON. Encryption and account authentication would require additional implementation. Use a trusted router or personal hotspot for demonstrations.
 
-**허용 규칙이 있어도 Python 차단 규칙이 있는 경우**
+**When a Python Block Rule Overrides an Allow Rule**
 
-Windows에서는 명시적인 차단 규칙이 겹치는 허용 규칙보다 우선합니다. 실제 두 PC 연결 테스트에서도 공용 프로필의 `python.exe` TCP·UDP 전체 포트 차단 규칙과 게임 허용 규칙이 충돌해 연결 시간이 초과되었습니다. 서버 Python에 적용된 차단 규칙에서 게임 포트를 제외한 후 다른 PC의 접속을 확인했습니다. [Microsoft 방화벽 규칙 우선순위](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules)
+In Windows Firewall, an explicit block rule takes precedence over an overlapping allow rule. During testing on two PCs, public-profile rules blocking all TCP and UDP ports for `python.exe` conflicted with the game's allow rules and caused connection timeouts. Excluding the game ports from the applicable Python block rules allowed the other PC to connect. See [Microsoft's firewall rule precedence documentation](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules).
 
-다른 PC에서 같은 증상이 발생하면 다음을 확인합니다.
+If the same issue occurs on another PC:
 
-1. 서버 PC의 CMD에서 `wf.msc`를 실행하고 `인바운드 규칙`을 엽니다. 규칙 수정에는 관리자 권한이 필요합니다.
-2. 서버를 실행하는 Python 실행 파일의 경로와 일치하고, 현재 네트워크 프로필에서 활성화된 차단 규칙을 확인합니다. 규칙 이름은 `python.exe`일 수 있습니다. 가상환경으로 실행해도 실제 프로세스의 실행 파일이 기본 Python 설치 경로에 있을 수 있습니다.
-3. 해당 규칙의 속성에서 `프로토콜 및 포트`를 확인합니다. 로컬 포트가 `모든 포트`인 TCP·UDP 차단 규칙이라면, 기본 게임 포트를 제외하는 아래 범위를 `특정 포트`에 지정할 수 있습니다.
+1. Run `wf.msc` from CMD on the server PC and open **Inbound Rules**. Administrator privileges are required to modify rules.
+2. Find enabled block rules that match the Python executable running the server and apply to the current network profile. The rule name may be `python.exe`. Even when using a virtual environment, the actual process executable may be in the base Python installation directory.
+3. In the rule's properties, open **Protocols and Ports**. If a TCP or UDP block rule applies to **All Ports**, the following ranges can be entered under **Specific Ports** to exclude the default game port.
 
-| 해당 Python 차단 규칙 | 로컬 포트에 지정할 범위 | 차단 대상에서 제외되는 게임 포트 |
+| Python block rule | Local port range | Game port excluded from blocking |
 |---|---|---|
 | TCP | `1-4999,5001-65535` | TCP 5000 |
 | UDP | `1-5000,5002-65535` | UDP 5001 |
 
-이 방법은 해당 Python 차단 규칙이 게임 포트에 적용되는 충돌을 해결합니다. 함께 설정한 게임 허용 규칙에서는 접속할 2번 PC의 IP 주소를 제한합니다. 규칙의 원래 로컬 포트 값이 `모든 포트`였다면, 이후 같은 값으로 되돌려 차단 범위를 복원할 수 있습니다.
+This resolves the conflicting block rule on the game port. The game's allow rules still restrict connections to PC 2's IP address. If the original local-port setting was **All Ports**, you can restore that value later to restore the original block range.
 
-**연결 문제 확인**
+**Connection Troubleshooting**
 
-서버가 시작되면 CMD에 다음과 비슷한 로그가 표시됩니다.
+When the server starts, CMD displays a log similar to this:
 
 ```text
 2026-11-28 20:00:00,000 TCP ('0.0.0.0', 5000), UDP ('0.0.0.0', 5001)
 ```
 
-서버를 실행한 상태에서 1번 PC의 다른 CMD 창에 다음을 입력합니다.
+While the server is running, enter the following in another CMD window on PC 1.
 
 ```cmd
 netstat -ano | findstr /C:":5000" /C:":5001"
 ```
 
-정상적으로 포트를 열었다면 아래 형태의 출력이 표시됩니다. 마지막 프로세스 ID는 실행할 때마다 다를 수 있습니다.
+If the ports are open, the output should look like the following. The process ID in the final column can change between runs.
 
 ```text
 TCP    0.0.0.0:5000    0.0.0.0:0    LISTENING    12345
 UDP    0.0.0.0:5001    *:*                       12345
 ```
 
-2번 PC의 CMD에서 TCP 연결을 검사할 때는 다음처럼 PowerShell 명령을 호출합니다. 주소는 실제 서버 PC의 IPv4 주소로 바꾸세요.
+To check TCP connectivity from PC 2's CMD, invoke PowerShell as follows. Replace the example address with the server PC's actual IPv4 address.
 
 ```cmd
 powershell -Command "Test-NetConnection 192.168.0.10 -Port 5000"
 ```
 
-| 증상 | 확인할 항목 |
+| Symptom | What to check |
 |---|---|
-| `WinError 10061` | 서버 실행 여부, 서버 IPv4 주소, TCP 포트 일치 여부. 다른 PC에서 실행할 때 `--host`를 지정했는지 확인합니다. |
-| `timed out` 또는 `TcpTestSucceeded : False` | 방화벽 허용·차단 규칙, 허용 대상 IP 주소, 공유기의 게스트 네트워크·단말 간 통신 제한, VPN·보안 정책을 확인합니다. |
-| TCP 접속 후 `UDP 준비`가 완료되지 않거나 상태 수신이 지연됨 | UDP 5001 허용 여부와 Python의 UDP 차단 규칙을 확인합니다. |
-| 이미 두 명이 접속했다는 오류 | 기존 게임 창의 참가 인원과 종료 여부를 확인합니다. |
-| 이름 중복 오류 | 접속 중인 참가자와 다른 `--name`을 지정합니다. |
+| `WinError 10061` | Check that the server is running and the server IPv4 address and TCP port match. Specify `--host` when connecting from another PC. |
+| `timed out` or `TcpTestSucceeded : False` | Check firewall allow/block rules, the allowed client IP, router guest-network or client-isolation settings, VPNs, and security policies. |
+| TCP connects but `UDP ready` does not complete, or state updates are delayed | Check UDP 5001 access and Python's UDP block rules. |
+| `Room is full` | Check the existing game windows and whether earlier clients have exited. |
+| `Name is already in use` | Choose a different `--name` from connected players. |
 
-**포트 변경과 조작 방법**
+**Changing Ports and Controls**
 
-사용 중인 포트와 충돌하면 아래처럼 변경합니다. UDP 포트는 TCP 입장 응답을 통해 클라이언트에 전달됩니다. 서버의 게임 허용 규칙과 충돌하는 차단 규칙의 포트 범위도 새 포트에 맞게 조정합니다.
+If the default ports are already in use, change them as follows. The server supplies its UDP port in the TCP welcome response. Update the firewall allow rules and conflicting block-rule port ranges to match the new ports as well.
 
 ```cmd
 .\.venv\Scripts\python.exe main.py server --tcp-port 6000 --udp-port 6001
 ```
 
 ```cmd
-.\.venv\Scripts\python.exe main.py client --host 192.168.0.10 --tcp-port 6000 --name Bob
+.\.venv\Scripts\python.exe main.py client --host 192.168.0.10 --tcp-port 6000 --name Player2
 ```
 
-| 조작 | 기능 |
+| Input | Action |
 |---|---|
-| WASD 또는 방향키 | 이동 |
-| 마우스 | 조준 |
-| 마우스 왼쪽 버튼 누르기 | 연속 발사 |
-| R | 경기 종료 후 재경기 동의 |
-| 화면 상단 맵 버튼 클릭 | 방장이 대기 중·경기 종료 후 맵 크기 선택 |
-| 마우스 휠 | 전적 대시보드 스크롤 |
-| ESC 또는 창 닫기 | 클라이언트 종료 |
+| WASD or arrow keys | Move |
+| Mouse | Aim |
+| Hold the left mouse button | Fire continuously |
+| R | Vote for a rematch after the match ends |
+| Map buttons at the top | Host selects the map while waiting or after a match |
+| Mouse wheel | Scroll the scoreboard |
+| ESC or close the window | Exit the client |
 
-같은 PC에서 두 창을 실행할 때는 입력할 창을 클릭해 활성화하세요. 활성화되지 않은 창은 이동·발사를 멈춥니다.
+When running two windows on one PC, click the window you want to control. Unfocused windows stop sending movement and firing input.
 
-**프로토콜 동작**
+**Protocol Behavior**
 
-제공된 TCP 예제의 `bind → listen → accept` 및 `connect → send/recv` 구조와 UDP 예제의 `sendto/recvfrom` 구조를 바탕으로 지속적인 게임 통신을 구성했습니다.
+The supplied TCP examples' `bind → listen → accept` and `connect → send/recv` flows, together with the UDP examples' `sendto/recvfrom` flows, form the basis of the game's ongoing communication.
 
-| 통신 | 데이터 | 동작 |
+| Transport | Data | Behavior |
 |---|---|---|
-| TCP 5000 | 이름으로 입장, 참가 ID와 세션 토큰, 로비, 경기 시작·종료, 전적, 재경기 요청 | 연결을 유지하며 메시지를 주고받습니다. 4바이트 길이 헤더와 UTF-8 JSON을 사용합니다. 수신 버퍼에서 분할되거나 합쳐진 메시지를 복원하고 부분 전송을 처리합니다. |
-| UDP 5001 | 이동 방향·조준 방향·발사 버튼 상태 | 클라이언트가 초당 30회 전송합니다. 참가 ID, 세션 토큰, 경기 ID, 순번을 포함합니다. |
-| UDP 5001 | 위치·체력·총알·아이템·남은 시간 | 서버가 초당 20회 현재 상태를 전송합니다. 클라이언트는 오래된 순번을 무시합니다. |
+| TCP 5000 | Named entry, player ID and session token, lobby, match start/end, records, map selection, and rematch requests | Maintains a connection and exchanges UTF-8 JSON with a 4-byte length header. Receive buffers reconstruct fragmented or combined messages, and send buffers handle partial writes. |
+| UDP 5001 | Movement direction, aiming direction, and firing-button state | Clients send input at a target rate of 30 times per second, including player ID, session token, match ID, and sequence number. |
+| UDP 5001 | Positions, health, bullets, structures, items, effects, and remaining time | The server sends its current state at a target rate of 20 times per second. Clients ignore stale sequence numbers. |
 
-서버의 상태 갱신 목표는 초당 60회이고, 입력 전송과 상태 전송 목표는 각각 초당 30회와 20회입니다. 실제 횟수는 실행 환경과 스케줄링에 따라 달라질 수 있습니다. 클라이언트는 원하는 이동과 발사 상태를 전송하고, 서버가 실제 위치와 피해량을 계산합니다. 서버는 0.4초 동안 새 입력이 없으면 해당 플레이어의 이동과 발사를 중단합니다. 다음 입력과 상태 업데이트가 이전 UDP 메시지를 대체합니다. 경기 결과와 전적은 TCP로도 전달됩니다.
+The server targets 60 simulation updates per second, with input and state transmission targeting 30 and 20 times per second respectively. Actual rates depend on the execution environment and scheduling. Clients send their intended movement and firing state; the server calculates actual positions and damage. If no new input arrives for 0.4 seconds, the server stops that player's movement and firing. New input and state updates replace earlier UDP messages. Match results and records are also delivered over TCP.
 
-화면 아래에 TCP 수신 메시지 수, UDP 송수신 수, 오래된 UDP를 무시한 횟수가 표시됩니다. 패킷 내용은 `shared/protocol.py`와 양쪽 `network.py`에서 확인할 수 있습니다.
+Counters at the bottom of the screen show TCP messages received, UDP packets sent and received, and stale UDP updates ignored. Packet formats are defined in `shared/protocol.py` and the two `network.py` files.
 
-**전적 저장**
+**Record Storage**
 
-캐릭터는 실행할 때 지정한 `--name`으로 구분합니다. 승·무·패는 서버의 메모리 딕셔너리에 저장하고 모든 참가자의 대시보드에 표시합니다. 같은 서버가 실행 중이면 클라이언트를 종료하고 같은 이름으로 다시 접속해도 전적을 이어갑니다. 동시에 접속한 참가자는 서로 다른 이름을 사용해야 합니다.
+Players are identified by the `--name` supplied at launch. Wins, draws, and losses are stored in the server's in-memory dictionary and displayed in every player's scoreboard. While the same server process is running, a client can exit and reconnect under the same name to retain its record. Players connected at the same time must have different names.
 
-서버를 종료하면 전체 전적이 사라집니다. 현재 요구사항에는 데이터베이스 연결이나 파일 저장이 필요하지 않습니다. 향후 서버 재시작 후에도 전적을 보관하려면 JSON 파일 또는 Python 기본 모듈인 `sqlite3`로 저장할 수 있습니다. SQLite를 사용하면 별도 데이터베이스 서버 없이 파일 하나로 보관할 수 있습니다.
+All records disappear when the server stops. The current requirements do not need a database connection or file storage. To preserve records across server restarts in the future, JSON files or Python's built-in `sqlite3` module could be used. SQLite can store records in a single file without a separate database server.
 
-**파일 역할**
+**File Responsibilities**
 
 ```text
-main.py                 서버/클라이언트 실행 선택
-server/main.py          서버 게임 루프와 통신 이벤트 연결
-server/network.py       TCP 접속, 수신 버퍼, UDP 세션과 순번 처리
-server/game.py          체력, 이동, 발사, 충돌, 아이템, 판정, 메모리 전적
-client/main.py          클라이언트 실행 옵션과 접속, 앱 시작
-client/app.py           Pygame 창·입력·통신 호출과 화면 갱신 반복문
-client/rendering.py     맵·캐릭터·아이템·버튼·전적 등 화면 구성과 그리기
-client/camera.py        고정 배율, 추적 카메라와 화면 좌표 변환
-client/network.py       TCP 입장·이벤트, UDP 입력 전송·상태 수신
-shared/protocol.py      공통 상수, JSON과 TCP 길이 헤더
-requirements.txt        클라이언트 의존성
-tests/test_game.py      피해량·아이템·무승부·재경기·전적 검증
-tests/test_network.py   실제 로컬 TCP/UDP 통신과 메시지 복원 검증
-tests/test_client.py    고정 배율·추적 카메라, 화면 렌더링, 마우스 조준과 맵 버튼 검증
-tests/test_obstacles.py 랜덤 구조물 배치, 이동 통로, 엄폐물 충돌과 아이템 생성 검증
-tests/test_items.py     전체 맵 주기 생성, 세 종류 효과·중첩·만료, 45도 탄환 검증
+main.py                 Select server or client mode
+server/main.py          Server game loop and network-event handling
+server/network.py       TCP connections, receive buffers, UDP sessions and sequences
+server/game.py          Health, movement, firing, collisions, items, results, in-memory records
+client/main.py          Client options, connection setup, and app launch
+client/app.py           Pygame window, input, network polling, and frame-update loop
+client/rendering.py     Arena, players, items, buttons, scoreboard, and screen drawing
+client/camera.py        Fixed zoom, following camera, and screen-coordinate transforms
+client/network.py       TCP entry/events, UDP input sending, and state receiving
+shared/protocol.py      Shared constants, JSON encoding, and TCP length headers
+requirements.txt        Client dependencies
+tests/test_game.py      Damage, items, draws, rematches, and records
+tests/test_network.py   Real local TCP/UDP communication and message reconstruction
+tests/test_client.py    Fixed zoom, camera tracking, rendering, mouse aim, and map buttons
+tests/test_obstacles.py Random layouts, passages, cover collisions, and item placement
+tests/test_items.py     Map-wide periodic spawning, item effects, expiry, and 45-degree shots
 ```
 
-**개발 검증과 Agentic AI 활용**
+**Development Validation and Agentic AI Use**
 
-Codex를 사용해 제공된 네 가지 소켓 예제를 읽고, 통신과 게임 판정의 역할을 나눠 구현하고, 테스트를 실행하며 실패 원인을 수정했습니다. 테스트는 기본 모듈 `unittest`로 실행합니다.
+Codex was used to read the four supplied socket examples, separate networking from game rules, implement the game, run tests, investigate failures, and apply fixes. Tests use Python's built-in `unittest` runner.
 
 ```cmd
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-검증에는 일반 총알 10회 명중 후 승패 확정, 강화 피해량 15와 효과 만료, 맵 전체의 아이템 주기 생성·소멸, 초당 4회→6회 발사, 좌우 45도 추가 탄환과 개별 엄폐 판정, 서로 다른 효과의 동시 적용과 같은 효과의 시간 갱신, 동시 사망과 시간 초과 무승부, 중복 재경기 요청, 이탈 패배와 이름 재접속, TCP 메시지 분할·결합, 실제 두 클라이언트의 TCP/UDP 경기·아이템 동기화, 잘못된 UDP 토큰과 오래된 순번 거부가 포함됩니다.
+Validation covers victory after ten normal hits, boosted damage of 15 and effect expiry, periodic map-wide item spawning and disappearance, firing-rate changes from 4 to 6 volleys per second, 45-degree side shots and independent cover collisions, simultaneous effects and same-type duration refreshes, simultaneous defeat and timeout draws, duplicate rematch requests, disconnect losses and name-based reconnection, TCP fragmentation and coalescing, real two-client TCP/UDP matches and item synchronization, invalid UDP tokens, and stale sequence numbers.
 
-자동 테스트에서는 TCP 메시지가 나뉘어 도착하는 경우와 잘못된 UDP 토큰·순번을 검사하고, 실제 로컬 소켓으로 경기를 진행합니다. Agentic AI를 사용해 계획한 검증을 실행하고, 실패 원인을 찾아 수정한 후 재검증했습니다. 테스트 과정에서 통신 테스트의 실행 시간이 UDP 상태 전송 주기보다 짧아 수신을 확인하지 못한 사례를 찾아 테스트 대기 시간을 조정했습니다.
+Automated tests check fragmented TCP messages and invalid UDP tokens and sequences, and run matches through real local sockets. Agentic AI was used to execute the planned validation, diagnose failures, apply fixes, and verify the results again. During testing, one network test ran for less time than the UDP snapshot interval and therefore did not observe a state packet; its wait duration was adjusted.
 
-Pygame 화면 검증은 헤드리스 환경에서 대기·경기·종료 상태를 렌더링하고 입력·종료 루프를 점검하는 방식으로 진행했습니다. 사용자 테스트에서는 서버 PC의 Wi-Fi 연결과 다른 PC의 유선 LAN 연결을 이용한 실제 접속을 확인했습니다. 이 과정에서 발견한 Windows 방화벽 충돌과 해결 방법을 위 실행 절차에 기록했습니다.
+Pygame validation renders waiting, playing, and finished states in a headless environment and checks the input and shutdown loop. User testing confirmed a connection between a server PC on Wi-Fi and another PC on wired Ethernet. The Windows Firewall conflict found during that test and its resolution are documented above.
 
-**GitHub 제출에 포함할 파일**
+**Files to Include in the GitHub Submission**
 
-게임 소스, `README.md`, `requirements.txt`, `tests/`를 저장소에 포함합니다. `.venv/`, `__pycache__/`, `*.pyc`는 로컬 실행 과정에서 생성되므로 `.gitignore`로 제외할 수 있습니다. 각 PC의 방화벽 규칙과 서버 메모리에 있는 전적은 해당 실행 환경에서 관리합니다.
+Include the game source, `README.md`, `requirements.txt`, `tests/`, and `.gitignore`. The local environment and generated files (`.venv/`, `__pycache__/`, and `*.pyc`) are excluded by `.gitignore`. Each PC's firewall rules and the server's in-memory records belong to that execution environment.
 
-**참고 자료**
+**References**
 
-- 소켓 생성과 TCP 메시지 경계 처리. [Python Socket Programming HOWTO](https://docs.python.org/3/howto/sockets.html)
-- Pygame 창의 매 프레임 입력 처리. [Pygame 이벤트 문서](https://www.pygame.org/docs/ref/event.html)
-- 방화벽 규칙의 생성·수정·비활성화. [Microsoft netsh advfirewall 문서](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-advfirewall)
+- Socket setup and TCP message boundaries: [Python Socket Programming HOWTO](https://docs.python.org/3/howto/sockets.html).
+- Pygame event handling: [Pygame event documentation](https://www.pygame.org/docs/ref/event.html).
+- Creating, updating, and disabling firewall rules: [Microsoft netsh advfirewall documentation](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-advfirewall).
