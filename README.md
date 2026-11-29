@@ -121,18 +121,73 @@ The game identifies players by name and sends messages and session tokens as JSO
 
 In Windows Firewall, an explicit block rule takes precedence over an overlapping allow rule. During testing on two PCs, public-profile rules blocking all TCP and UDP ports for `python.exe` conflicted with the game's allow rules and caused connection timeouts. Excluding the game ports from the applicable Python block rules allowed the other PC to connect. See [Microsoft's firewall rule precedence documentation](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/rules).
 
-If the same issue occurs on another PC:
+Follow these steps on **PC 1, the server PC**, with the game server running. These instructions use English Windows interface labels; localized Windows installations show their translated equivalents.
 
-1. Run `wf.msc` from CMD on the server PC and open **Inbound Rules**. Administrator privileges are required to modify rules.
-2. Find enabled block rules that match the Python executable running the server and apply to the current network profile. The rule name may be `python.exe`. Even when using a virtual environment, the actual process executable may be in the base Python installation directory.
-3. In the rule's properties, open **Protocols and Ports**. If a TCP or UDP block rule applies to **All Ports**, the following ranges can be entered under **Specific Ports** to exclude the default game port.
+1. **Open the firewall console as administrator.** Open Start, search for `cmd`, right-click **Command Prompt**, select **Run as administrator**, and approve the Windows prompt. Enter:
 
-| Python block rule | Local port range | Game port excluded from blocking |
+   ```cmd
+   wf.msc
+   ```
+
+   The **Windows Defender Firewall with Advanced Security** console opens. See [Microsoft's console access instructions](https://learn.microsoft.com/en-us/windows/security/operating-system-security/network-security/windows-firewall/configure).
+
+2. **Identify the server's actual Python executable.** In the administrator CMD window, find the process ID in the last column of the server's TCP `LISTENING` entry:
+
+   ```cmd
+   netstat -ano | findstr /C:":5000" /C:":5001"
+   ```
+
+   Replace `12345` below with that process ID, then run:
+
+   ```cmd
+   powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter 'ProcessId=12345' | Select-Object ProcessId,ExecutablePath,CommandLine | Format-List"
+   ```
+
+   Record `ExecutablePath` and confirm that `CommandLine` belongs to this project's server. A virtual environment can launch a process whose executable is in the base Python installation. Use the observed path when comparing firewall rules. The command uses [Get-CimInstance](https://learn.microsoft.com/en-us/powershell/module/cimcmdlets/get-ciminstance) to inspect the running process.
+
+3. **Check the active network profile.** In the same CMD window, run:
+
+   ```cmd
+   powershell -NoProfile -Command "Get-NetConnectionProfile | Select-Object InterfaceAlias,NetworkCategory"
+   ```
+
+   Find the Wi-Fi or Ethernet adapter used to connect to PC 2. Note whether it is `Public`, `Private`, or `DomainAuthenticated` (the firewall's Domain profile). This is a read-only check using [Get-NetConnectionProfile](https://learn.microsoft.com/en-us/powershell/module/netconnection/get-netconnectionprofile).
+
+4. **Locate candidate inbound block rules.** Select **Inbound Rules** in the console's left pane. Click the **Name** column heading to group similarly named rules, then look for `python.exe` or Python-related names. Check **Enabled**, **Action**, and **Profile**. A relevant rule is enabled, blocks connections, and applies to the active profile. Several rules can share a name, so inspect each candidate separately.
+
+5. **Confirm the rule before editing it.** Double-click a candidate, or right-click it and select **Properties**. Check these tabs and record the original settings:
+
+   | Properties tab | What to confirm |
+   |---|---|
+   | **General** | **Enabled** is selected and the action is **Block the connection**. |
+   | **Programs and Services** | **This program path** matches the server's observed `ExecutablePath`. |
+   | **Advanced** | The selected profiles include the active network profile. |
+   | **Protocols and Ports** | **Protocol type** is TCP or UDP, and **Local port** is **All Ports**. |
+
+   Apply the ranges below only to matching TCP/UDP rules whose original local-port setting is **All Ports**. Existing narrower ranges or rules with another protocol need separate review.
+
+6. **Change the local-port range.** In **Protocols and Ports**, keep **Protocol type** unchanged. Under **Local port**, change **All Ports** to **Specific Ports**, then enter the corresponding range below. Leave **Remote port** and the other properties unchanged. The action remains **Block the connection**.
+
+| Python block rule | Value to enter under Local port / Specific Ports | Game port excluded from blocking |
 |---|---|---|
 | TCP | `1-4999,5001-65535` | TCP 5000 |
 | UDP | `1-5000,5002-65535` | UDP 5001 |
 
-This resolves the conflicting block rule on the game port. The game's allow rules still restrict connections to PC 2's IP address. If the original local-port setting was **All Ports**, you can restore that value later to restore the original block range.
+For example, the TCP range blocks ports 1-4999 and 5001-65535, leaving 5000 outside this rule. For inbound traffic, **Local port** refers to the server's listening port; PC 2's source port is the remote port. Use the server's configured ports if you changed the defaults.
+
+7. **Save and repeat for matching rules.** Click **Apply**, then **OK**. Repeat for the corresponding UDP rule and any other applicable duplicate block rules. A remaining overlapping block rule can still prevent the connection.
+
+8. **Verify the game allow rules and reconnect.** In **Inbound Rules**, find `CN Game TCP 5000` and `CN Game UDP 5001`. Confirm that they are enabled, use **Allow the connection**, specify the correct local ports, and have PC 2's actual IPv4 address under **Scope → Remote IP address**. The preceding section contains the commands to create or update these rules. Removing the block-rule overlap allows these permissions to take effect; other existing firewall rules still apply.
+
+   From PC 2, test TCP with the server PC's actual address:
+
+   ```cmd
+   powershell -Command "Test-NetConnection 192.168.0.10 -Port 5000"
+   ```
+
+   `TcpTestSucceeded : True` confirms TCP connectivity only. Then start Player2 and check that `UDP ready` completes and movement/state updates work in the game.
+
+9. **Restore the original settings after testing if needed.** For each modified block rule, reopen **Properties → Protocols and Ports**, restore the recorded original **Local port** setting (for this procedure, **All Ports**), and click **Apply → OK**. Disable the temporary game allow rules with the commands in the preceding section. The block-rule change applies to programs using the same Python executable path, so retain a record of every rule you modified.
 
 **Connection Troubleshooting**
 
