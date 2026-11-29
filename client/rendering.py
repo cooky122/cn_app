@@ -13,9 +13,9 @@ MUTED = (145, 163, 186)
 COLORS = [(74, 195, 255), (255, 112, 130)]
 BOOST_COLOR = (255, 199, 75)
 ITEM_STYLES = {
-    "damage": (BOOST_COLOR, "+", "Damage +50%"),
-    "rapid": ((91, 230, 164), ">>", "Fire rate +50%"),
-    "spread": ((194, 148, 255), "3", "Triple shot"),
+    "damage": (BOOST_COLOR, "Damage +50%"),
+    "rapid": ((91, 230, 164), "Fire rate +50%"),
+    "spread": ((194, 148, 255), "Triple shot"),
 }
 MAP_LABELS = {"small": "Small", "medium": "Medium", "large": "Large"}
 
@@ -90,10 +90,8 @@ def draw_arena(pygame, surface, state, own_id, fonts):
         center = (round(ox + item["x"] * scale), round(oy + item["y"] * scale))
         if not viewport.inflate(100, 60).collidepoint(center):
             continue
-        color, symbol, label = ITEM_STYLES[item["kind"]]
+        color, label = ITEM_STYLES[item["kind"]]
         pygame.draw.circle(surface, color, center, max(1, round(ITEM_RADIUS * scale)))
-        icon = fonts["small"].render(symbol, True, BACKGROUND)
-        surface.blit(icon, icon.get_rect(center=center))
         caption = fonts["small"].render(label, True, color)
         surface.blit(caption, (center[0] - caption.get_width() // 2, center[1] + 18))
     player_colors = {p["id"]: COLORS[index] for index, p in enumerate(state["players"])}
@@ -127,7 +125,7 @@ def draw_arena(pygame, surface, state, own_id, fonts):
                                          int(50 * player["health"] / MAX_HEALTH), 5))
         for index, (kind, seconds) in enumerate(effects):
             effect_y = min(y + 29, vy + view_height - 22 - (len(effects) - 1) * 20) + index * 20
-            draw_text(surface, f'{ITEM_STYLES[kind][2]} · {seconds:.1f}s',
+            draw_text(surface, f'{ITEM_STYLES[kind][1]} · {seconds:.1f}s',
                       (max(vx, min(x - 65, vx + view_width - 170)), effect_y),
                       fonts["small"], ITEM_STYLES[kind][0])
     surface.set_clip(previous_clip)
