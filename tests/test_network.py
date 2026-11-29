@@ -57,79 +57,79 @@ class NetworkTests(unittest.TestCase):
             client.poll()
 
     def test_real_tcp_udp_match_rematch_and_forfeit(self):
-        alice = self.connect("Alice")
-        bob = self.connect("Bob")
+        player1 = self.connect("Player1")
+        player2 = self.connect("Player2")
         self.pump()
         self.assertEqual(self.server.game.phase, "playing")
         self.assertEqual(len(self.server.network.sessions), 2)
-        self.assertGreater(alice.udp_received, 0)
-        self.assertGreater(bob.udp_received, 0)
-        self.assertEqual(alice.state["match_id"], 1)
-        initial_layout = alice.state["obstacles"]
+        self.assertGreater(player1.udp_received, 0)
+        self.assertGreater(player2.udp_received, 0)
+        self.assertEqual(player1.state["match_id"], 1)
+        initial_layout = player1.state["obstacles"]
         self.assertTrue(initial_layout)
-        self.assertEqual(initial_layout, bob.state["obstacles"])
+        self.assertEqual(initial_layout, player2.state["obstacles"])
         # Fight in the open edge corridor so random cover cannot block this test.
         for index, player in enumerate(self.server.game.players.values()):
             player.x, player.y = 100 + index * 500, 18
-        self.pump(330, shooter=alice)
+        self.pump(330, shooter=player1)
         self.assertEqual(self.server.game.phase, "finished")
-        self.assertEqual(self.server.game.result["winner_id"], alice.player_id)
-        self.assertEqual(alice.state["phase"], "finished")
-        self.assertEqual(bob.state["phase"], "finished")
-        self.assertEqual(alice.records[0]["wins"], 1)
-        alice.request_rematch()
-        bob.request_rematch()
+        self.assertEqual(self.server.game.result["winner_id"], player1.player_id)
+        self.assertEqual(player1.state["phase"], "finished")
+        self.assertEqual(player2.state["phase"], "finished")
+        self.assertEqual(player1.records[0]["wins"], 1)
+        player1.request_rematch()
+        player2.request_rematch()
         self.pump()
-        self.assertEqual(alice.state["match_id"], 2)
-        self.assertTrue(all(p["health"] == 100 for p in bob.state["players"]))
-        self.assertNotEqual(alice.state["obstacles"], initial_layout)
-        self.assertEqual(alice.state["obstacles"], bob.state["obstacles"])
-        bob.close()
+        self.assertEqual(player1.state["match_id"], 2)
+        self.assertTrue(all(p["health"] == 100 for p in player2.state["players"]))
+        self.assertNotEqual(player1.state["obstacles"], initial_layout)
+        self.assertEqual(player1.state["obstacles"], player2.state["obstacles"])
+        player2.close()
         self.pump()
-        self.assertEqual(self.server.game.records["Alice"]["wins"], 2)
-        self.assertEqual(self.server.game.records["Bob"]["losses"], 2)
-        self.assertEqual(alice.state["phase"], "waiting")
+        self.assertEqual(self.server.game.records["Player1"]["wins"], 2)
+        self.assertEqual(self.server.game.records["Player2"]["losses"], 2)
+        self.assertEqual(player1.state["phase"], "waiting")
 
     def test_full_room_and_duplicate_name_errors_reach_client(self):
-        alice = self.connect("Alice")
+        player1 = self.connect("Player1")
         self.pump()
-        duplicate = self.connect("Alice")
+        duplicate = self.connect("Player1")
         self.pump()
         self.assertIn("Name is already in use", duplicate.error)
-        self.assertTrue(alice.connected)
-        bob = self.connect("Bob")
+        self.assertTrue(player1.connected)
+        player2 = self.connect("Player2")
         self.pump()
         third = self.connect("Charlie")
         self.pump()
         self.assertIn("Room is full", third.error)
-        self.assertTrue(bob.connected)
+        self.assertTrue(player2.connected)
 
     def test_selected_map_reaches_both_clients_and_survives_rematch(self):
-        alice = self.connect("Alice")
+        player1 = self.connect("Player1")
         self.pump()
-        alice.select_map("large")
+        player1.select_map("large")
         self.pump()
-        self.assertEqual(alice.state["map_size"], "large")
-        bob = self.connect("Bob")
+        self.assertEqual(player1.state["map_size"], "large")
+        player2 = self.connect("Player2")
         self.pump()
-        for client in (alice, bob):
+        for client in (player1, player2):
             self.assertEqual(client.state["arena"], {"width": 2400, "height": 1600})
-            self.assertEqual(client.state["host_id"], alice.player_id)
+            self.assertEqual(client.state["host_id"], player1.player_id)
             self.assertEqual(client.state["obstacles"], self.server.game.snapshot()["obstacles"])
-        alice.select_map("small")
+        player1.select_map("small")
         self.pump()
         self.assertEqual(self.server.game.map_size, "large")
         self.server.game.finish_match(None, "timeout")
         self.pump()
-        bob.select_map("small")
+        player2.select_map("small")
         self.pump()
-        self.assertEqual(alice.state["map_size"], "large")
-        alice.select_map("small")
+        self.assertEqual(player1.state["map_size"], "large")
+        player1.select_map("small")
         self.pump()
-        alice.request_rematch()
-        bob.request_rematch()
+        player1.request_rematch()
+        player2.request_rematch()
         self.pump()
-        for client in (alice, bob):
+        for client in (player1, player2):
             self.assertEqual(client.state["phase"], "playing")
             self.assertEqual(client.state["arena"], {"width": 1200, "height": 800})
             self.assertEqual(client.state["items"], self.server.game.snapshot()["items"])
@@ -138,47 +138,47 @@ class NetworkTests(unittest.TestCase):
             self.assertIsNone(client.error)
 
     def test_udp_auth_sequence_and_stale_snapshot(self):
-        alice = self.connect("Alice")
-        self.connect("Bob")
+        player1 = self.connect("Player1")
+        self.connect("Player2")
         self.pump()
-        session = next(s for s in self.server.network.sessions.values() if s.player_id == alice.player_id)
+        session = next(s for s in self.server.network.sessions.values() if s.player_id == player1.player_id)
         original_sequence = session.last_udp_sequence
-        message = {"type": "input", "player_id": alice.player_id, "token": "wrong",
+        message = {"type": "input", "player_id": player1.player_id, "token": "wrong",
                    "seq": original_sequence + 10, "match_id": 1, "move": [1, 0],
                    "aim": [1, 0], "shooting": False}
-        alice.udp.sendto(encode_message(message), alice.udp_address)
+        player1.udp.sendto(encode_message(message), player1.udp_address)
         self.server.step(1 / 60)
         self.assertEqual(session.last_udp_sequence, original_sequence)
-        message["token"] = alice.token
-        alice.udp.sendto(encode_message(message), alice.udp_address)
+        message["token"] = player1.token
+        player1.udp.sendto(encode_message(message), player1.udp_address)
         self.server.step(1 / 60)
-        position = self.server.game.players[alice.player_id].x
+        position = self.server.game.players[player1.player_id].x
         self.assertGreater(position, 150)
         message["seq"] -= 1
         message["move"] = [-1, 0]
-        alice.udp.sendto(encode_message(message), alice.udp_address)
+        player1.udp.sendto(encode_message(message), player1.udp_address)
         self.server.step(1 / 60)
-        self.assertGreater(self.server.game.players[alice.player_id].x, position)
-        before = alice.state
-        alice.accept_state({"seq": alice.last_state_sequence, "phase": "wrong"})
-        self.assertIs(alice.state, before)
+        self.assertGreater(self.server.game.players[player1.player_id].x, position)
+        before = player1.state
+        player1.accept_state({"seq": player1.last_state_sequence, "phase": "wrong"})
+        self.assertIs(player1.state, before)
 
     def test_items_and_all_effects_are_synchronized_over_udp(self):
-        alice = self.connect("Alice")
-        bob = self.connect("Bob")
+        player1 = self.connect("Player1")
+        player2 = self.connect("Player2")
         self.pump()
         game = self.server.game
-        player = game.players[alice.player_id]
+        player = game.players[player1.player_id]
         game.items = [Item(index, kind, player.x, player.y, game.now + 30)
                       for index, kind in enumerate(("damage", "rapid", "spread"))]
         self.pump()
-        for client in (alice, bob):
-            own = next(p for p in client.state["players"] if p["id"] == alice.player_id)
+        for client in (player1, player2):
+            own = next(p for p in client.state["players"] if p["id"] == player1.player_id)
             self.assertEqual(set(own["effects"]), {"damage", "rapid", "spread"})
             self.assertEqual(client.state["items"], [])
         game.item_spawn_at = game.now
         self.pump()
-        for client in (alice, bob):
+        for client in (player1, player2):
             self.assertEqual(client.state["items"], game.snapshot()["items"])
             self.assertTrue(client.state["items"])
 

@@ -13,8 +13,8 @@ from shared.protocol import (
 class ItemTests(unittest.TestCase):
     def setUp(self):
         self.game = Game(map_size="small")
-        self.game.add_player("a", "Alice")
-        self.game.add_player("b", "Bob")
+        self.game.add_player("a", "Player1")
+        self.game.add_player("b", "Player2")
         self.game.start_match()
         self.player = self.game.players["a"]
 
@@ -51,7 +51,7 @@ class ItemTests(unittest.TestCase):
     def test_full_map_sampling_including_edges_avoids_cover_and_players(self):
         for size, (width, height) in MAP_SIZES.items():
             game = Game(map_size=size)
-            game.add_player("a", "Alice")
+            game.add_player("a", "Player1")
             game.start_match()
             game.items.clear()
             game.obstacles.clear()
@@ -141,8 +141,8 @@ class ItemTests(unittest.TestCase):
     def test_snapshot_handles_largest_map_with_combined_effects(self):
         with patch("server.game.random", random.Random(42)):
             game = Game(map_size="large")
-            game.add_player("a", "Alice")
-            game.add_player("b", "Bob")
+            game.add_player("a", "Player1")
+            game.add_player("b", "Player2")
             game.start_match()
             for player in game.players.values():
                 player.effects = {kind: 8 for kind in ITEM_TYPES}

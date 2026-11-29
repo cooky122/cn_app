@@ -10,8 +10,8 @@ from shared.protocol import MAX_UDP_PACKET, PLAYER_RADIUS, encode_message
 class ObstacleTests(unittest.TestCase):
     def game(self, size="small"):
         game = Game(map_size=size)
-        game.add_player("a", "Alice")
-        game.add_player("b", "Bob")
+        game.add_player("a", "Player1")
+        game.add_player("b", "Player2")
         game.start_match()
         return game
 

@@ -7,8 +7,8 @@ from shared.protocol import BASE_DAMAGE, BOOST_DAMAGE, BOOST_DURATION, ITEM_SPAW
 class GameTests(unittest.TestCase):
     def setUp(self):
         self.game = Game()
-        self.game.add_player("a", "Alice")
-        self.game.add_player("b", "Bob")
+        self.game.add_player("a", "Player1")
+        self.game.add_player("b", "Player2")
         self.game.mark_ready("a")
         self.game.mark_ready("b")
         self.game.drain_events()
@@ -25,8 +25,8 @@ class GameTests(unittest.TestCase):
         self.assertEqual(self.game.result["winner_id"], "a")
         self.game.update(1.0)
         self.game.finish_match("a", "knockout")
-        self.assertEqual(self.game.records["Alice"]["wins"], 1)
-        self.assertEqual(self.game.records["Bob"]["losses"], 1)
+        self.assertEqual(self.game.records["Player1"]["wins"], 1)
+        self.assertEqual(self.game.records["Player2"]["losses"], 1)
         self.game.request_rematch("a")
         self.game.request_rematch("a")
         self.assertEqual(self.game.phase, "finished")
@@ -34,7 +34,7 @@ class GameTests(unittest.TestCase):
         self.assertEqual(self.game.phase, "playing")
         self.assertEqual(self.game.match_id, 2)
         self.assertTrue(all(p.health == 100 for p in self.game.players.values()))
-        self.assertEqual(self.game.records["Alice"]["wins"], 1)
+        self.assertEqual(self.game.records["Player1"]["wins"], 1)
 
     def test_item_damage_expiry_and_respawn(self):
         player = self.game.players["a"]
@@ -72,12 +72,12 @@ class GameTests(unittest.TestCase):
     def test_disconnect_records_one_forfeit_and_reconnect_reuses_name(self):
         self.game.remove_player("b")
         self.game.remove_player("b")
-        self.assertEqual(self.game.records["Alice"]["wins"], 1)
-        self.assertEqual(self.game.records["Bob"]["losses"], 1)
-        self.game.add_player("new-b", "Bob")
+        self.assertEqual(self.game.records["Player1"]["wins"], 1)
+        self.assertEqual(self.game.records["Player2"]["losses"], 1)
+        self.game.add_player("new-b", "Player2")
         self.game.mark_ready("new-b")
         self.assertEqual(self.game.phase, "playing")
-        self.assertEqual(self.game.records["Bob"]["losses"], 1)
+        self.assertEqual(self.game.records["Player2"]["losses"], 1)
         self.assertTrue(all(p.health == 100 for p in self.game.players.values()))
 
     def test_invalid_and_stale_input_cannot_move_players(self):
@@ -130,8 +130,8 @@ class GameTests(unittest.TestCase):
         for size, (width, height) in MAP_SIZES.items():
             with self.subTest(size=size):
                 game = Game(map_size=size)
-                game.add_player("a", "Alice")
-                game.add_player("b", "Bob")
+                game.add_player("a", "Player1")
+                game.add_player("b", "Player2")
                 game.mark_ready("a")
                 game.mark_ready("b")
                 self.assertEqual(len(game.items), 1)

@@ -29,7 +29,7 @@ class ClientMapTests(unittest.TestCase):
     def test_all_item_types_and_combined_effects_render_with_camera(self):
         for size in MAP_SIZES:
             game = Game(map_size=size)
-            game.add_player("a", "Alice")
+            game.add_player("a", "Player1")
             game.start_match()
             own = game.players["a"]
             own.x, own.y = game.width / 2, game.height / 2
@@ -44,8 +44,8 @@ class ClientMapTests(unittest.TestCase):
     def test_all_map_sizes_render_in_every_phase(self):
         for size in MAP_SIZES:
             game = Game(map_size=size)
-            game.add_player("a", "Alice")
-            game.add_player("b", "Bob")
+            game.add_player("a", "Player1")
+            game.add_player("b", "Player2")
             for phase in ("waiting", "playing", "finished"):
                 with self.subTest(size=size, phase=phase):
                     if phase == "playing":
@@ -65,10 +65,10 @@ class ClientMapTests(unittest.TestCase):
         self.assertEqual(arena_viewport(), (50, 90, 840, 560, 0.7))
         for size in MAP_SIZES:
             game = Game(map_size=size)
-            game.add_player("a", "Alice")
+            game.add_player("a", "Player1")
             self.assertEqual(arena_view(game.snapshot(), "a")[-1], 0.7)
         game = Game(map_size="small")
-        game.add_player("a", "Alice")
+        game.add_player("a", "Player1")
         view = arena_view(game.snapshot(), "a")
         self.assertEqual(view, (50, 90, 1200, 800, 0.7))
         game.players["a"].x, game.players["a"].y = 1100, 700
@@ -77,8 +77,8 @@ class ClientMapTests(unittest.TestCase):
     def test_large_cameras_follow_each_player_including_map_edges(self):
         for size in ("medium", "large"):
             game = Game(map_size=size)
-            game.add_player("a", "Alice")
-            game.add_player("b", "Bob")
+            game.add_player("a", "Player1")
+            game.add_player("b", "Player2")
             for player_id in ("a", "b"):
                 player = game.players[player_id]
                 for x, y in [(18, 18), (game.width / 2, game.height / 2),
@@ -102,7 +102,7 @@ class ClientMapTests(unittest.TestCase):
                 patch("pygame.mouse.get_pressed", return_value=(True, False, False)):
             for size in MAP_SIZES:
                 game = Game(map_size=size)
-                game.add_player("a", "Alice")
+                game.add_player("a", "Player1")
                 for position in [(game.width / 6, game.height / 2), (900, 600)]:
                     game.players["a"].x, game.players["a"].y = position
                     # Small is static; larger maps keep the player at (470, 370).
@@ -123,7 +123,7 @@ class ClientMapTests(unittest.TestCase):
 
     def test_map_button_sends_selection_from_game_loop(self):
         game = Game()
-        game.add_player("a", "Alice")
+        game.add_player("a", "Player1")
         network = SimpleNamespace(
             state=game.snapshot(), player_id="a", records=[], error=None,
             last_state_received=0, tcp_received=0, udp_sent=0, udp_received=0, udp_ignored=0,
@@ -135,7 +135,7 @@ class ClientMapTests(unittest.TestCase):
                 patch("pygame.event.get", return_value=[
                     pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=(800, 65)),
                     pygame.event.Event(pygame.QUIT)]):
-            run_client(pygame, network, "Alice", "127.0.0.1")
+            run_client(pygame, network, "Player1", "127.0.0.1")
             select_map.assert_called_once_with("large")
 
 
