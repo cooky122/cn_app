@@ -13,11 +13,11 @@ MUTED = (145, 163, 186)
 COLORS = [(74, 195, 255), (255, 112, 130)]
 BOOST_COLOR = (255, 199, 75)
 ITEM_STYLES = {
-    "damage": (BOOST_COLOR, "+", "공격력 +50%"),
-    "rapid": ((91, 230, 164), ">>", "공격속도 +50%"),
-    "spread": ((194, 148, 255), "3", "3방향 발사"),
+    "damage": (BOOST_COLOR, "+", "Damage +50%"),
+    "rapid": ((91, 230, 164), ">>", "Fire rate +50%"),
+    "spread": ((194, 148, 255), "3", "Triple shot"),
 }
-MAP_LABELS = {"small": "소형", "medium": "중형", "large": "대형"}
+MAP_LABELS = {"small": "Small", "medium": "Medium", "large": "Large"}
 
 
 def can_select_map(state, own_id):
@@ -32,8 +32,8 @@ def map_buttons(pygame):
 
 def draw_map_selector(pygame, surface, state, own_id, fonts):
     enabled = can_select_map(state, own_id)
-    label = "맵 선택" if enabled else "맵 크기"
-    draw_text(surface, label, (398, 59), fonts["small"], MUTED)
+    label = "Select map" if enabled else "Map size"
+    draw_text(surface, label, (380, 59), fonts["small"], MUTED)
     for size, rect in map_buttons(pygame):
         selected = size == (state.get("map_size", "medium") if state else "medium")
         pygame.draw.rect(surface, (43, 69, 94) if selected else PANEL, rect, border_radius=5)
@@ -135,9 +135,9 @@ def draw_arena(pygame, surface, state, own_id, fonts):
 
 def draw_dashboard(pygame, surface, network, fonts, scroll):
     pygame.draw.rect(surface, PANEL, (940, 90, 220, 560), border_radius=10)
-    draw_text(surface, "전적 대시보드", (956, 106), fonts["body"])
-    draw_text(surface, "캐릭터", (956, 150), fonts["small"], MUTED)
-    for label, x in [("승", 1055), ("무", 1090), ("패", 1125)]:
+    draw_text(surface, "Scoreboard", (956, 106), fonts["body"])
+    draw_text(surface, "Player", (956, 150), fonts["small"], MUTED)
+    for label, x in [("W", 1055), ("D", 1090), ("L", 1125)]:
         draw_text(surface, label, (x, 150), fonts["small"], MUTED)
     for index, record in enumerate(network.records[scroll : scroll + 12]):
         y = 182 + index * 31
@@ -147,8 +147,6 @@ def draw_dashboard(pygame, surface, network, fonts, scroll):
         draw_text(surface, name, (956, y), fonts["small"])
         for key, x in [("wins", 1055), ("draws", 1090), ("losses", 1125)]:
             draw_text(surface, record[key], (x, y), fonts["small"])
-    draw_text(surface, "서버 실행 중에만 보관", (956, 587), fonts["small"], MUTED)
-    draw_text(surface, "휠로 전적 스크롤", (956, 613), fonts["small"], MUTED)
 
 
 def draw_overlay(pygame, surface, state, own_id, fonts):
@@ -158,22 +156,22 @@ def draw_overlay(pygame, surface, state, own_id, fonts):
     pygame.draw.rect(surface, (12, 18, 29), rect, border_radius=12)
     pygame.draw.rect(surface, (66, 83, 107), rect, 1, border_radius=12)
     if state["phase"] == "waiting":
-        title = "상대방을 기다리는 중"
+        title = "Waiting for opponent"
         ready = sum(player["ready"] for player in state["players"])
-        detail = f"접속 {len(state['players'])}/2 · UDP 준비 {ready}/2"
-        hint = "첫 참가자가 상단에서 맵 선택 · 두 명 연결 시 자동 시작"
+        detail = f"Players {len(state['players'])}/2 · UDP ready {ready}/2"
+        hint = "Host selects map above · Starts when both players are ready"
     else:
         result = state["result"]
         if result["winner_id"] is None:
-            title = "무승부"
+            title = "Draw"
         elif result["winner_id"] == own_id:
-            title = "승리!"
+            title = "Victory!"
         else:
-            title = "패배"
-        reasons = {"knockout": "체력 소진", "simultaneous": "동시 사망",
-                   "timeout": "제한 시간 종료", "disconnect": "상대 접속 종료"}
+            title = "Defeat"
+        reasons = {"knockout": "Health depleted", "simultaneous": "Simultaneous knockout",
+                   "timeout": "Time limit reached", "disconnect": "Opponent disconnected"}
         detail = reasons.get(result["reason"], result["reason"])
-        hint = f"상단에서 맵 변경 후 R 키로 재경기 · 동의 {len(state['rematch_votes'])}/2"
+        hint = f"Select map above · R: rematch · Ready {len(state['rematch_votes'])}/2"
     for text, font, y in [(title, fonts["title"], 305), (detail, fonts["body"], 351),
                           (hint, fonts["small"], 394)]:
         image = font.render(text, True, TEXT)
@@ -183,19 +181,19 @@ def draw_overlay(pygame, surface, state, own_id, fonts):
 def draw_frame(pygame, surface, network, name, host, fonts, scroll, now):
     """Draw one frame from the latest received state without polling or sending data."""
     surface.fill(BACKGROUND)
-    draw_text(surface, "1v1 ARENA", (20, 14), fonts["title"])
+    draw_text(surface, "1vs1 ARENA", (20, 14), fonts["title"])
     draw_text(surface, f"{name}  |  {host}", (240, 22), fonts["body"], MUTED)
     if network.error:
-        status = network.error + "  ·  ESC로 종료"
+        status = network.error + "  ·  ESC to quit"
         color = COLORS[1]
     elif not network.state:
-        status, color = "서버에 참가 요청 중…", MUTED
+        status, color = "Joining server...", MUTED
     else:
         state = network.state
         remaining = math.ceil(state["remaining"])
         status = f"ROUND {state['match_id']}  ·  {remaining // 60:02d}:{remaining % 60:02d}"
         if now - network.last_state_received > 1.0:
-            status += "  ·  상태 수신 지연"
+            status += "  ·  State delayed"
         color = TEXT
     draw_text(surface, status, (20, 57), fonts["body"], color)
     if not network.error:
@@ -204,9 +202,9 @@ def draw_frame(pygame, surface, network, name, host, fonts, scroll, now):
     draw_dashboard(pygame, surface, network, fonts, scroll)
     draw_overlay(pygame, surface, network.state, network.player_id, fonts)
     if network.state and network.state["phase"] == "playing":
-        draw_text(surface, f'다음 아이템 {network.state["next_item_in"]:.1f}s',
+        draw_text(surface, f'Next item in {network.state["next_item_in"]:.1f}s',
                   (940, 660), fonts["small"], MUTED)
-    draw_text(surface, "WASD / 방향키 이동   ·   마우스 조준   ·   왼쪽 버튼 발사   ·   R 재경기   ·   ESC 종료",
+    draw_text(surface, "WASD / Arrows: Move   ·   Mouse: Aim   ·   Left click: Fire   ·   R: Rematch   ·   ESC: Quit",
               (20, 660), fonts["small"], MUTED)
-    draw_text(surface, f"TCP 수신 {network.tcp_received}   |   UDP 송신 {network.udp_sent} / 수신 {network.udp_received}"
-              f"   |   오래된 UDP 무시 {network.udp_ignored}", (20, 688), fonts["small"], MUTED)
+    draw_text(surface, f"TCP RX {network.tcp_received}   |   UDP TX {network.udp_sent} / RX {network.udp_received}"
+              f"   |   Stale UDP ignored {network.udp_ignored}", (20, 688), fonts["small"], MUTED)

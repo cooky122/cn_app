@@ -86,7 +86,7 @@ class ServerNetwork:
             session = Session(sock, address)
             self.sessions[sock] = session
             if len(self.sessions) > 8:
-                self.reject(session, "서버가 혼잡합니다. 잠시 후 다시 접속하세요.")
+                self.reject(session, "Server is busy. Please try again later.")
 
     def receive_tcp(self, session):
         try:

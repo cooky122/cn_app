@@ -32,11 +32,11 @@ class GameServer:
             elif message["type"] == "select_map":
                 self.game.select_map(session.player_id, message.get("map_size"))
             else:
-                self.network.reject(session, "지원하지 않는 TCP 메시지입니다.")
+                self.network.reject(session, "Unsupported TCP message.")
 
     def join(self, session, message):
         if message["type"] != "hello":
-            self.network.reject(session, "먼저 hello 메시지를 보내야 합니다.")
+            self.network.reject(session, "Send a hello message first.")
             return
         try:
             self.game.add_player(session.player_id, message.get("name"))
@@ -90,7 +90,7 @@ def main(argv=None):
     try:
         server = GameServer(args.host, args.tcp_port, args.udp_port, args.map_size)
     except OSError as error:
-        parser.exit(1, f"서버 소켓을 열 수 없습니다: {error}\n")
+        parser.exit(1, f"Could not open server sockets (OS error {error.errno}).\n")
     server.run()
 
 

@@ -51,7 +51,7 @@ class Bullet:
 class Game:
     def __init__(self, round_duration=ROUND_DURATION, map_size="medium"):
         if map_size not in MAP_SIZES:
-            raise ValueError("지원하지 않는 맵 크기입니다.")
+            raise ValueError("Unsupported map size.")
         self.map_size = map_size
         self.width, self.height = MAP_SIZES[map_size]
         self.players = {}
@@ -74,14 +74,14 @@ class Game:
 
     def add_player(self, player_id, name):
         if not isinstance(name, str):
-            raise ValueError("이름은 문자열이어야 합니다.")
+            raise ValueError("Name must be a string.")
         name = name.strip()
         if not name or len(name) > 16 or any(not char.isprintable() for char in name):
-            raise ValueError("이름은 표시 가능한 문자 1~16자로 입력하세요.")
+            raise ValueError("Name must contain 1-16 printable characters.")
         if len(self.players) >= 2:
-            raise ValueError("이미 두 명이 접속했습니다.")
+            raise ValueError("Room is full. Two players are already connected.")
         if any(player.name == name for player in self.players.values()):
-            raise ValueError("이미 접속 중인 이름입니다. 다른 이름을 사용하세요.")
+            raise ValueError("Name is already in use. Choose a different name.")
         player = Player(player_id, name)
         self.players[player_id] = player
         self.records.setdefault(name, {"wins": 0, "draws": 0, "losses": 0})

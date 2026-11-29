@@ -19,11 +19,13 @@ def main(argv=None):
     try:
         import pygame
     except ModuleNotFoundError:
-        parser.exit(1, "pygame을 설치하세요: python -m pip install -r requirements.txt\n")
+        parser.exit(1, "Install pygame: python -m pip install -r requirements.txt\n")
+
     try:
         network = ClientNetwork(args.host, args.name, args.tcp_port)
     except OSError as error:
-        parser.exit(1, f"서버에 연결할 수 없습니다: {error}\n")
+        parser.exit(1, f"Could not connect to server (OS error {error.errno}).\n")
+
     run_client(pygame, network, args.name, args.host)
 
 

@@ -48,7 +48,7 @@ class ClientNetwork:
             return
         frame = encode_tcp(message)
         if len(self.outgoing) + len(frame) > MAX_PENDING_BYTES:
-            self.fail("TCP 전송 대기열이 가득 찼습니다.")
+            self.fail("TCP send queue is full.")
             return
         self.outgoing.extend(frame)
 
@@ -60,7 +60,7 @@ class ClientNetwork:
                 try:
                     count = self.tcp.send(self.outgoing)
                     if count == 0:
-                        self.fail("서버와의 연결이 종료되었습니다.")
+                        self.fail("Disconnected from server.")
                         return
                     del self.outgoing[:count]
                 except BlockingIOError:
@@ -69,9 +69,10 @@ class ClientNetwork:
             if self.connected:
                 self.receive_udp()
             if time.monotonic() - self.last_received > CONNECTION_TIMEOUT:
-                self.fail("서버 응답이 없습니다. 서버와 UDP 연결을 확인하세요.")
+                self.fail("Server is not responding. Check the server and UDP connection.")
         except (OSError, ProtocolError) as error:
-            self.fail(f"통신 오류: {error}")
+            detail = f"OS error {error.errno}" if isinstance(error, OSError) else str(error)
+            self.fail(f"Network error: {detail}")
 
     def receive_tcp(self):
         for _ in range(8):
@@ -80,7 +81,7 @@ class ClientNetwork:
             except BlockingIOError:
                 break
             if not data:
-                self.fail("서버와의 연결이 종료되었습니다.")
+                self.fail("Disconnected from server.")
                 return
             self.last_received = time.monotonic()
             self.incoming.extend(data)
@@ -145,7 +146,7 @@ class ClientNetwork:
         except BlockingIOError:
             pass
         except OSError as error:
-            self.fail(f"UDP 전송 오류: {error}")
+            self.fail(f"UDP send failed (OS error {error.errno}).")
 
     def request_rematch(self):
         self.send_tcp({"type": "rematch"})
